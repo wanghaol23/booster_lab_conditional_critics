@@ -328,9 +328,6 @@ class T1Env(VecEnv):
                 self.extras["log"].update(terrain_levels)
 
         self.scene.reset(env_ids)
-        frames = self.amp_loader_display.get_full_frame_batch(len(env_ids))
-        self._reset_dofs_amp(env_ids, frames)
-        self._reset_root_states_amp(env_ids, frames)
         if "reset" in self.event_manager.available_modes:
             self.event_manager.apply(
                 mode="reset",
@@ -338,6 +335,9 @@ class T1Env(VecEnv):
                 dt=self.step_dt,
                 global_env_step_count=self.sim_step_counter // self.cfg.sim.decimation,
             )
+        frames = self.amp_loader_display.get_full_frame_batch(len(env_ids))
+        self._reset_dofs_amp(env_ids, frames)
+        self._reset_root_states_amp(env_ids, frames)
 
         reward_extras = self.reward_manager.reset(env_ids)
         self.extras["log"].update(reward_extras)
@@ -370,7 +370,7 @@ class T1Env(VecEnv):
         amp_root_pos = AMPLoaderDisplay.get_root_pos_batch(frames)
         root_pos[env_ids] = self.scene.env_origins[env_ids] + amp_root_pos
         root_pos[env_ids, 2] += 0.05  # slight offset to avoid initial ground penetration
-        amp_root_orn = AMPLoaderDisplay.get_root_rot_batch(frames)
+        amp_root_orn = AMPLoaderDisplay.get_root_rot_batch(frames)[:, [3, 0, 1, 2]]  # convert from (x, y, z, w) to (w, x, y, z)
         root_orn[env_ids] = amp_root_orn
         # set root velocities
         root_lin_vel[env_ids] = quat_rotate(amp_root_orn, AMPLoaderDisplay.get_linear_vel_batch(frames))
