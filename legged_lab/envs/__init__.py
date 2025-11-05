@@ -13,7 +13,7 @@ from legged_lab.envs.base.base_env import BaseEnv
 from legged_lab.envs.base.base_env_config import BaseAgentCfg, BaseEnvCfg
 
 from legged_lab.envs.booster.t1_env import T1Env
-from legged_lab.envs.booster.walk_cfg import (
+from legged_lab.envs.booster.t1_walk_cfg import (
     T1WalkAgentCfg, T1WalkFlatEnvCfg
 )
 

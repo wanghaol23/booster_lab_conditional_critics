@@ -26,10 +26,10 @@ from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
 from isaaclab.utils.math import quat_apply, quat_conjugate, quat_rotate
 from scipy.spatial.transform import Rotation
 
-from legged_lab.envs.booster.walk_cfg import T1WalkFlatEnvCfg
+from legged_lab.envs.booster.t1_walk_cfg import T1WalkFlatEnvCfg
 from legged_lab.utils.env_utils.scene import SceneCfg
 from rsl_rl.env import VecEnv
-from rsl_rl.utils import AMPLoaderDisplay
+from rsl_rl.utils import AMPLoader
 
 
 class T1Env(VecEnv):
@@ -95,13 +95,14 @@ class T1Env(VecEnv):
 
         self.init_buffers()
 
-        self.amp_loader_display = AMPLoaderDisplay(
-            motion_files=self.cfg.amp_motion_files_display, 
+        self.amp_loader = AMPLoader(
+            motion_files=self.cfg.amp_motion_files, 
             device=self.device, 
-            preload_transitions=True,
-            time_between_frames=self.physics_dt
+            time_between_frames=self.step_dt,
+            num_preload_transitions=50000,
+            preload_transition_steps=2,
         )
-        self.motion_len = self.amp_loader_display.trajectory_num_frames[0]
+        self.motion_len = self.amp_loader.trajectory_num_frames[0]
 
         env_ids = torch.arange(self.num_envs, device=self.device)
         self.event_manager = EventManager(self.cfg.domain_rand.events, self)
@@ -335,7 +336,7 @@ class T1Env(VecEnv):
                 dt=self.step_dt,
                 global_env_step_count=self.sim_step_counter // self.cfg.sim.decimation,
             )
-        frames = self.amp_loader_display.get_full_frame_batch(len(env_ids))
+        frames = self.amp_loader.get_full_frame_batch(len(env_ids))
         self._reset_dofs_amp(env_ids, frames)
         self._reset_root_states_amp(env_ids, frames)
 
@@ -355,8 +356,8 @@ class T1Env(VecEnv):
     def _reset_dofs_amp(self, env_ids, frames):
         joint_pos = self.robot.data.joint_pos
         joint_vel = self.robot.data.joint_vel
-        joint_pos[env_ids] = AMPLoaderDisplay.get_joint_pose_batch(frames)[:, self.urdf2isaac_idx]
-        joint_vel[env_ids] = AMPLoaderDisplay.get_joint_vel_batch(frames)[:, self.urdf2isaac_idx]
+        joint_pos[env_ids] = AMPLoader.get_joint_pose_batch(frames)[:, self.urdf2isaac_idx]
+        joint_vel[env_ids] = AMPLoader.get_joint_vel_batch(frames)[:, self.urdf2isaac_idx]
         self.robot.write_joint_position_to_sim(joint_pos)
         self.robot.write_joint_velocity_to_sim(joint_vel)
 
@@ -367,14 +368,14 @@ class T1Env(VecEnv):
         root_lin_vel = self.robot.data.root_lin_vel_w
         root_ang_vel = self.robot.data.root_ang_vel_w
         # set root states
-        amp_root_pos = AMPLoaderDisplay.get_root_pos_batch(frames)
+        amp_root_pos = AMPLoader.get_root_pos_batch(frames)
         root_pos[env_ids] = self.scene.env_origins[env_ids] + amp_root_pos
         root_pos[env_ids, 2] += 0.05  # slight offset to avoid initial ground penetration
-        amp_root_orn = AMPLoaderDisplay.get_root_rot_batch(frames)[:, [3, 0, 1, 2]]  # convert from (x, y, z, w) to (w, x, y, z)
+        amp_root_orn = AMPLoader.get_root_rot_batch(frames)[:, [3, 0, 1, 2]]  # convert from (x, y, z, w) to (w, x, y, z)
         root_orn[env_ids] = amp_root_orn
         # set root velocities
-        root_lin_vel[env_ids] = quat_rotate(amp_root_orn, AMPLoaderDisplay.get_linear_vel_batch(frames))
-        root_ang_vel[env_ids] = quat_rotate(amp_root_orn, AMPLoaderDisplay.get_angular_vel_batch(frames))
+        root_lin_vel[env_ids] = quat_rotate(amp_root_orn, AMPLoader.get_linear_vel_batch(frames))
+        root_ang_vel[env_ids] = quat_rotate(amp_root_orn, AMPLoader.get_angular_vel_batch(frames))
 
         self.robot.write_root_pose_to_sim(torch.cat([root_pos, root_orn], dim=-1))
         self.robot.write_root_velocity_to_sim(torch.cat([root_lin_vel, root_ang_vel], dim=-1))
@@ -519,10 +520,10 @@ class T1Env(VecEnv):
         )
         left_foot_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), left_foot_pos)
         right_foot_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), right_foot_pos)
-        self.left_leg_dof_pos = self.robot.data.joint_pos[:, self.left_leg_without_feet_ids]
-        self.right_leg_dof_pos = self.robot.data.joint_pos[:, self.right_leg_without_feet_ids]
-        self.left_leg_dof_vel = self.robot.data.joint_vel[:, self.left_leg_without_feet_ids]
-        self.right_leg_dof_vel = self.robot.data.joint_vel[:, self.right_leg_without_feet_ids]
+        self.left_leg_dof_pos = self.robot.data.joint_pos[:, self.left_leg_ids]
+        self.right_leg_dof_pos = self.robot.data.joint_pos[:, self.right_leg_ids]
+        self.left_leg_dof_vel = self.robot.data.joint_vel[:, self.left_leg_ids]
+        self.right_leg_dof_vel = self.robot.data.joint_vel[:, self.right_leg_ids]
         self.waist_dof_pos = self.robot.data.joint_pos[:, self.waist_ids]
         self.waist_dof_vel = self.robot.data.joint_vel[:, self.waist_ids]
         self.left_arm_dof_pos = self.robot.data.joint_pos[:, self.left_arm_ids]

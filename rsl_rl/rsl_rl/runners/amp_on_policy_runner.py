@@ -30,7 +30,7 @@ from rsl_rl.modules import (
     StudentTeacher,
     StudentTeacherRecurrent,
 )
-from rsl_rl.utils import AMPLoaderDisplay, Normalizer, store_code_state
+from rsl_rl.utils import AMPLoader, Normalizer, store_code_state
 
 
 class AmpOnPolicyRunner:
@@ -101,11 +101,11 @@ class AmpOnPolicyRunner:
             self.alg_cfg["symmetry_cfg"]["_env"] = env
 
         # init amp loader
-        amp_data = AMPLoaderDisplay(
+        amp_data = AMPLoader(
             device,
             time_between_frames=self.env.step_dt,
-            preload_transitions=True,
             num_preload_transitions=train_cfg["amp_num_preload_transitions"],
+            preload_transition_steps=2,
             motion_files=train_cfg["amp_motion_files"],
         )
         amp_normalizer = Normalizer(amp_data.observation_dim)
