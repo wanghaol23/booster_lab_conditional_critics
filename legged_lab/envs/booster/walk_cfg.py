@@ -118,7 +118,7 @@ class T1RewardCfg:
 
 @configclass
 class T1WalkFlatEnvCfg:
-    amp_motion_files_display = glob.glob("legged_lab/envs/booster/datasets/motion_amp_expert/*")
+    amp_motion_files = glob.glob("legged_lab/envs/booster/datasets/motion_amp_expert/*")
     device: str = "cuda:0"
     scene: BaseSceneCfg = BaseSceneCfg(
         max_episode_length_s=20.0,
