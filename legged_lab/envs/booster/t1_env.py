@@ -26,7 +26,7 @@ from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
 from isaaclab.utils.math import quat_apply, quat_conjugate, quat_rotate
 from scipy.spatial.transform import Rotation
 
-from legged_lab.envs.booster.walk_cfg import T1WalkFlatEnvCfg
+from legged_lab.envs.booster.t1_walk_cfg import T1WalkFlatEnvCfg
 from legged_lab.utils.env_utils.scene import SceneCfg
 from rsl_rl.env import VecEnv
 from rsl_rl.utils import AMPLoader
@@ -98,8 +98,9 @@ class T1Env(VecEnv):
         self.amp_loader = AMPLoader(
             motion_files=self.cfg.amp_motion_files, 
             device=self.device, 
-            preload_transitions=True,
-            time_between_frames=self.physics_dt
+            time_between_frames=self.step_dt,
+            num_preload_transitions=50000,
+            preload_transition_steps=2,
         )
         self.motion_len = self.amp_loader.trajectory_num_frames[0]
 

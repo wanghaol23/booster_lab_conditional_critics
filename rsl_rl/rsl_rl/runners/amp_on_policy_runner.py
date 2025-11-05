@@ -104,8 +104,8 @@ class AmpOnPolicyRunner:
         amp_data = AMPLoader(
             device,
             time_between_frames=self.env.step_dt,
-            preload_transitions=True,
             num_preload_transitions=train_cfg["amp_num_preload_transitions"],
+            preload_transition_steps=2,
             motion_files=train_cfg["amp_motion_files"],
         )
         amp_normalizer = Normalizer(amp_data.observation_dim)

@@ -47,9 +47,8 @@ class AMPLoader:
             self,
             device,
             time_between_frames,
-            data_dir='',
-            preload_transitions=False,
             num_preload_transitions=1000000,
+            preload_transition_steps=2,
             motion_files=glob.glob('datasets/motion_amp_expert/*'),
             ):
         """Expert dataset provides AMP observations from Dog mocap dataset.
@@ -58,6 +57,7 @@ class AMPLoader:
         """
         self.device = device
         self.time_between_frames = time_between_frames
+        self.preload_transition_steps = preload_transition_steps
         
         # Values to store for each trajectory.
         self.trajectories = []
@@ -74,7 +74,6 @@ class AMPLoader:
             with open(motion_file, "r") as f:
                 motion_json = json.load(f)
                 motion_data = np.array(motion_json["Frames"])
-                # motion_data = self.reorder_from_pybullet_to_isaac(motion_data)
 
                 # Normalize and standardize quaternions.
                 for f_i in range(motion_data.shape[0]):
@@ -114,49 +113,20 @@ class AMPLoader:
         self.trajectory_num_frames = np.array(self.trajectory_num_frames)
 
         # Preload transitions.
-        self.preload_transitions = preload_transitions
-        if self.preload_transitions:
-            print(f'Preloading {num_preload_transitions} transitions')
-            traj_idxs = self.weighted_traj_idx_sample_batch(num_preload_transitions)
-            times = self.traj_time_sample_batch(traj_idxs)
-            self.preloaded_s = self.get_full_frame_at_time_batch(traj_idxs, times)
-            self.preloaded_s_next = self.get_full_frame_at_time_batch(traj_idxs, times + self.time_between_frames)
-            print(f'Finished preloading')
-
+        print(f'Preloading {num_preload_transitions} transitions')
+        traj_idxs = self.weighted_traj_idx_sample_batch(num_preload_transitions)
+        times = self.traj_time_sample_batch(traj_idxs)
+        self.preloaded = []
+        for i in range(self.preload_transition_steps):
+            preload = self.get_full_frame_at_time_batch(traj_idxs, times)
+            preload = preload.unsqueeze(0)
+            self.preloaded.append(preload)
+            times += self.time_between_frames
+        self.preloaded = torch.cat(self.preloaded, dim=0)
+        print(f"Preloaded shape: {self.preloaded.shape}")
+        print(f'Finished preloading')
 
         self.all_trajectories_full = torch.vstack(self.trajectories_full)
-
-    def reorder_from_pybullet_to_isaac(self, motion_data):
-        """Convert from PyBullet ordering to Isaac ordering.
-
-        Rearranges leg and joint order from PyBullet [FR, FL, RR, RL] to
-        IsaacGym order [FL, FR, RL, RR].
-        """
-        root_pos = AMPLoader.get_root_pos_batch(motion_data)
-        root_rot = AMPLoader.get_root_rot_batch(motion_data)
-
-        jp_fr, jp_fl, jp_rr, jp_rl = np.split(
-            AMPLoader.get_joint_pose_batch(motion_data), 4, axis=1)
-        joint_pos = np.hstack([jp_fl, jp_fr, jp_rl, jp_rr])
-    
-        fp_fr, fp_fl, fp_rr, fp_rl = np.split(
-            AMPLoader.get_tar_toe_pos_local_batch(motion_data), 4, axis=1)
-        foot_pos = np.hstack([fp_fl, fp_fr, fp_rl, fp_rr])
-
-        lin_vel = AMPLoader.get_linear_vel_batch(motion_data)
-        ang_vel = AMPLoader.get_angular_vel_batch(motion_data)
-
-        jv_fr, jv_fl, jv_rr, jv_rl = np.split(
-            AMPLoader.get_joint_vel_batch(motion_data), 4, axis=1)
-        joint_vel = np.hstack([jv_fl, jv_fr, jv_rl, jv_rr])
-
-        fv_fr, fv_fl, fv_rr, fv_rl = np.split(
-            AMPLoader.get_tar_toe_vel_local_batch(motion_data), 4, axis=1)
-        foot_vel = np.hstack([fv_fl, fv_fr, fv_rl, fv_rr])
-
-        return np.hstack(
-            [root_pos, root_rot, joint_pos, foot_pos, lin_vel, ang_vel,
-             joint_vel, foot_vel])
 
     def weighted_traj_idx_sample(self):
         """Get traj idx via weighted sampling."""
@@ -177,7 +147,7 @@ class AMPLoader:
 
     def traj_time_sample_batch(self, traj_idxs):
         """Sample random time for multiple trajectories."""
-        subst = self.time_between_frames + self.trajectory_frame_durations[traj_idxs]
+        subst = (self.preload_transition_steps - 1) * self.time_between_frames + self.trajectory_frame_durations[traj_idxs]
         time_samples = self.trajectory_lens[traj_idxs] * np.random.uniform(size=len(traj_idxs)) - subst
         return np.maximum(np.zeros_like(time_samples), time_samples)
 
@@ -262,14 +232,14 @@ class AMPLoader:
         return self.get_full_frame_at_time(traj_idx, sampled_time)
 
     def get_full_frame_batch(self, num_frames):
-        if self.preload_transitions:
-            idxs = np.random.choice(
-                self.preloaded_s.shape[0], size=num_frames)
-            return self.preloaded_s[idxs]
-        else:
-            traj_idxs = self.weighted_traj_idx_sample_batch(num_frames)
-            times = self.traj_time_sample_batch(traj_idxs)
-            return self.get_full_frame_at_time_batch(traj_idxs, times)
+        idxs = np.random.choice(
+            self.preloaded.shape[1], size=num_frames)
+        return self.preloaded[0, idxs, :]
+    
+    def get_full_transition_batch(self, num_frames):
+        idxs = np.random.choice(
+            self.preloaded.shape[1], size=num_frames)
+        return self.preloaded[:, idxs, :]
 
     def blend_frame_pose(self, frame0, frame1, blend):
         """Linearly interpolate between two frames, including orientation.
@@ -310,23 +280,10 @@ class AMPLoader:
     def feed_forward_generator(self, num_mini_batch, mini_batch_size):
         """Generates a batch of AMP transitions."""
         for _ in range(num_mini_batch):
-            if self.preload_transitions:
-                idxs = np.random.choice(
-                    self.preloaded_s.shape[0], size=mini_batch_size)
-                s = self.preloaded_s[idxs, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX]
-                s_next = self.preloaded_s_next[idxs, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX]
-            else:
-                s, s_next = [], []
-                traj_idxs = self.weighted_traj_idx_sample_batch(mini_batch_size)
-                times = self.traj_time_sample_batch(traj_idxs)
-                for traj_idx, frame_time in zip(traj_idxs, times):
-                    s.append(self.get_frame_at_time(traj_idx, frame_time))
-                    s_next.append(
-                        self.get_frame_at_time(
-                            traj_idx, frame_time + self.time_between_frames))
-                
-                s = torch.vstack(s)
-                s_next = torch.vstack(s_next)
+            idxs = np.random.choice(
+                self.preloaded.shape[1], size=mini_batch_size)
+            s = self.preloaded[0, idxs][:, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX]
+            s_next = self.preloaded[1, idxs][:, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX]
             yield s, s_next
 
     @property
