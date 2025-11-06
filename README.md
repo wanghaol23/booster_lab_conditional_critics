@@ -94,7 +94,7 @@ python legged_lab/scripts/play.py --task=t1_walk --num_envs=1
 If you want to save model checkpoints during training without playing, you can use the following command(step_num is optional):
 
 ```bash
-python legged_lab/scripts/save_model.py --load_run logs/walk/YYYY-MM-DD_HH-MM-SS --step_num 20000
+python legged_lab/scripts/save_model.py --load_run logs/walk/YYYY-MM-DD_HH-MM-SS --step_num 20000 --robot_type $ROBOT_TYPE
 ```
 
 ### Sim2Sim(MuJoCo)
@@ -104,10 +104,8 @@ Evaluate the trained policy in MuJoCo to perform cross-simulation validation.
 Save your trained model first using the `save_model.py` script mentioned above, then run the `sim2sim.py` script:
 
 ```bash
-python legged_lab/scripts/sim2sim.py
+python legged_lab/scripts/sim2sim.py --robot_type $ROBOT_TYPE --policy_path $POLICY_PATH
 ```
-
-The script will load the saved model from Exported_policy/exported_policy.pt by default.
 
 ### Export Binary for Real Robot
 
