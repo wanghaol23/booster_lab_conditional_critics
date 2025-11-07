@@ -189,8 +189,8 @@ class WassersteinDiscriminator(nn.Module):
         return d
 
     def compute_grad_pen(self,
-                         expert_state, expert_next_state,
-                         policy_state, policy_next_state,
+                         expert_data,
+                         policy_data,
                          lambda_=10):
         """
         Compute gradient penalty for the expert data, used to regularize the discriminator.
@@ -203,8 +203,6 @@ class WassersteinDiscriminator(nn.Module):
         Returns:
             torch.Tensor: Scalar gradient penalty loss.
         """
-        expert_data = torch.cat([expert_state, expert_next_state], dim=-1)
-        policy_data = torch.cat([policy_state, policy_next_state], dim=-1)
         n = expert_data.size(0)
 
         alpha = torch.rand(n, 1, device=self.device)
@@ -224,7 +222,7 @@ class WassersteinDiscriminator(nn.Module):
         
         return grad_pen
 
-    def predict_amp_reward(self, state, next_state, task_reward, normalizer=None):
+    def predict_amp_reward(self, amp_data, task_reward, normalizer=None):
         """
         Predict the AMP reward given current and next states, optionally interpolated with a task reward.
 
@@ -241,11 +239,11 @@ class WassersteinDiscriminator(nn.Module):
         """
         with torch.no_grad():
             self.eval()
+            amp_data = amp_data.view(-1, self.input_dim)
             if normalizer is not None:
-                state = normalizer.normalize_torch(state, self.device)
-                next_state = normalizer.normalize_torch(next_state, self.device)
+                amp_data = normalizer.normalize_torch(amp_data, self.device)
 
-            d = self.amp_linear(self.trunk(torch.cat([state, next_state], dim=-1)))
+            d = self.amp_linear(self.trunk(amp_data))
             amp_reward = self.amp_reward_coef * (1 + torch.tanh(0.4 * d))
             if self.task_reward_lerp > 0:
                 reward = self._lerp_reward(amp_reward, task_reward.unsqueeze(-1))

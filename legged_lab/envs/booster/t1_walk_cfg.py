@@ -173,7 +173,7 @@ class T1WalkFlatEnvCfg:
                 lin_vel_x=(-0.0, 0.0), lin_vel_y=(-0.0, 0.0), ang_vel_z=(-0.0, 0.0)
             ),
             MultiUniformVelocityCommandCfg.Ranges(
-                lin_vel_x=(-0.6, 2.0), lin_vel_y=(-0.2, 0.2), ang_vel_z=(-0.5, 0.5)
+                lin_vel_x=(-0.6, 1.0), lin_vel_y=(-0.2, 0.2), ang_vel_z=(-0.5, 0.5)
             ),
             MultiUniformVelocityCommandCfg.Ranges(
                 lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.6, 0.6), ang_vel_z=(-0.1, 0.1)
@@ -302,6 +302,7 @@ class T1WalkAgentCfg(RslRlOnPolicyRunnerCfg):
     amp_reward_coef = 0.3
     amp_motion_files = glob.glob("legged_lab/envs/booster/datasets/motion_amp_expert/*")
     amp_num_preload_transitions = 200000
+    amp_transition_steps = 5
     amp_task_reward_lerp = 0.7
     amp_discr_hidden_dims = [1024, 512, 256]
     min_normalized_std = [0.05] * 21
