@@ -166,21 +166,24 @@ class T1WalkFlatEnvCfg:
     )
     commands: MultiUniformVelocityCommandCfg = MultiUniformVelocityCommandCfg(
         resampling_time_range=(8.0, 12.0),
-        num_cases=4,
-        case_ratios=[0.2, 0.4, 0.2, 0.2],
+        num_cases=2,
+        case_ratios=[0.2, 0.8],
         case_ranges=[
             MultiUniformVelocityCommandCfg.Ranges(
                 lin_vel_x=(-0.0, 0.0), lin_vel_y=(-0.0, 0.0), ang_vel_z=(-0.0, 0.0)
             ),
             MultiUniformVelocityCommandCfg.Ranges(
-                lin_vel_x=(-0.6, 1.0), lin_vel_y=(-0.2, 0.2), ang_vel_z=(-0.5, 0.5)
+                lin_vel_x=(-0.6, 1.0), lin_vel_y=(-0.6, 0.6), ang_vel_z=(-1.5, 1.5)
             ),
-            MultiUniformVelocityCommandCfg.Ranges(
-                lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.6, 0.6), ang_vel_z=(-0.1, 0.1)
-            ),
-            MultiUniformVelocityCommandCfg.Ranges(
-                lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.1, 0.1), ang_vel_z=(-1.57, 1.57)
-            ),
+            # MultiUniformVelocityCommandCfg.Ranges(
+            #     lin_vel_x=(-0.6, 1.0), lin_vel_y=(-0.2, 0.2), ang_vel_z=(-0.5, 0.5)
+            # ),
+            # MultiUniformVelocityCommandCfg.Ranges(
+            #     lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.6, 0.6), ang_vel_z=(-0.1, 0.1)
+            # ),
+            # MultiUniformVelocityCommandCfg.Ranges(
+            #     lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.1, 0.1), ang_vel_z=(-1.57, 1.57)
+            # ),
         ],
         debug_vis=True,
     )
