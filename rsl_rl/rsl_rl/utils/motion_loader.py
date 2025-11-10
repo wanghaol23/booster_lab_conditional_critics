@@ -282,9 +282,7 @@ class AMPLoader:
         for _ in range(num_mini_batch):
             idxs = np.random.choice(
                 self.preloaded.shape[1], size=mini_batch_size)
-            s = self.preloaded[0, idxs][:, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX]
-            s_next = self.preloaded[1, idxs][:, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX]
-            yield s, s_next
+            yield self.preloaded[:, idxs, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX].permute(1, 0, 2).reshape(mini_batch_size, -1)
 
     @property
     def observation_dim(self):

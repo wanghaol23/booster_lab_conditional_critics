@@ -35,6 +35,7 @@ class AMPPPO:
         discriminator,
         amp_data,
         amp_normalizer,
+        amp_transition_steps,
         amp_replay_buffer_size=100000,
         min_std=None,
         num_learning_epochs=1,
@@ -107,9 +108,10 @@ class AMPPPO:
         self.discriminator = discriminator
         self.discriminator.to(self.device)
         self.amp_transition = RolloutStorage.Transition()
-        self.amp_storage = ReplayBuffer(discriminator.input_dim // 2, amp_replay_buffer_size, device)
+        self.amp_storage = ReplayBuffer(discriminator.input_dim, amp_replay_buffer_size, device)
         self.amp_data = amp_data
         self.amp_normalizer = amp_normalizer
+        self.amp_transition_steps = amp_transition_steps
 
         # PPO components
         self.policy = policy
@@ -175,7 +177,7 @@ class AMPPPO:
         self.amp_transition.observations = amp_obs
         return self.transition.actions
 
-    def process_env_step(self, rewards, dones, infos, amp_obs):
+    def process_env_step(self, rewards, dones, infos, amp_obs_history_buf):
         # Record the rewards and dones
         # Note: we clone here because later on we bootstrap the rewards based on timeouts
         self.transition.rewards = rewards.clone()
@@ -200,7 +202,7 @@ class AMPPPO:
             )
 
         # record the transition
-        self.amp_storage.insert(self.amp_transition.observations, amp_obs)
+        self.amp_storage.insert(amp_obs_history_buf.view(amp_obs_history_buf.shape[0], -1))
         self.storage.add_transitions(self.transition)
         self.transition.clear()
         self.amp_transition.clear()
@@ -412,22 +414,18 @@ class AMPPPO:
                 rnd_loss = mseloss(predicted_embedding, target_embedding)
 
             # Discriminator loss.
-            policy_state, policy_next_state = sample_amp_policy
-            expert_state, expert_next_state = sample_amp_expert
             if self.amp_normalizer is not None:
                 with torch.no_grad():
-                    policy_state = self.amp_normalizer.normalize_torch(policy_state, self.device)
-                    policy_next_state = self.amp_normalizer.normalize_torch(policy_next_state, self.device)
-                    expert_state = self.amp_normalizer.normalize_torch(expert_state, self.device)
-                    expert_next_state = self.amp_normalizer.normalize_torch(expert_next_state, self.device)
-            policy_d = self.discriminator(torch.cat([policy_state, policy_next_state], dim=-1))
-            expert_d = self.discriminator(torch.cat([expert_state, expert_next_state], dim=-1))
+                    sample_amp_policy = self.amp_normalizer.normalize_torch(sample_amp_policy, self.device)
+                    sample_amp_expert = self.amp_normalizer.normalize_torch(sample_amp_expert, self.device)
+            policy_d = self.discriminator(sample_amp_policy)
+            expert_d = self.discriminator(sample_amp_expert)
             
             # WGAN loss
             eta = 0.4
             amp_loss = -torch.tanh(eta * expert_d).mean() + torch.tanh(eta * policy_d).mean()
 
-            grad_pen_loss = self.discriminator.compute_grad_pen(*sample_amp_expert, *sample_amp_policy, lambda_=10)
+            grad_pen_loss = self.discriminator.compute_grad_pen(sample_amp_expert, sample_amp_policy, lambda_=10)
 
             loss += self.amploss_coef * amp_loss + self.amploss_coef * grad_pen_loss
 
@@ -453,8 +451,8 @@ class AMPPPO:
                 self.rnd_optimizer.step()
 
             if self.amp_normalizer is not None:
-                self.amp_normalizer.update(policy_state.cpu().numpy())
-                self.amp_normalizer.update(expert_state.cpu().numpy())
+                self.amp_normalizer.update(sample_amp_policy.cpu().numpy())
+                self.amp_normalizer.update(sample_amp_expert.cpu().numpy())
 
             # Store the losses
             mean_value_loss += value_loss.item()

@@ -105,12 +105,12 @@ class AmpOnPolicyRunner:
             device,
             time_between_frames=self.env.step_dt,
             num_preload_transitions=train_cfg["amp_num_preload_transitions"],
-            preload_transition_steps=2,
+            preload_transition_steps=train_cfg["amp_transition_steps"],
             motion_files=train_cfg["amp_motion_files"],
         )
-        amp_normalizer = Normalizer(amp_data.observation_dim)
+        amp_normalizer = Normalizer(amp_data.observation_dim * train_cfg["amp_transition_steps"])
         discriminator = WassersteinDiscriminator(
-            amp_data.observation_dim * 2,
+            amp_data.observation_dim * train_cfg["amp_transition_steps"],
             train_cfg["amp_reward_coef"],
             train_cfg["amp_discr_hidden_dims"],
             device,
@@ -125,6 +125,7 @@ class AmpOnPolicyRunner:
             discriminator,
             amp_data,
             amp_normalizer,
+            amp_transition_steps=train_cfg["amp_transition_steps"],
             device=self.device,
             min_std=min_std,
             **self.alg_cfg,
@@ -209,6 +210,7 @@ class AmpOnPolicyRunner:
         privileged_obs = extras["observations"].get(self.privileged_obs_type, obs)
         amp_obs = self.env.get_amp_obs_for_expert_trans()
         obs, privileged_obs, amp_obs = obs.to(self.device), privileged_obs.to(self.device), amp_obs.to(self.device)
+        amp_obs_history_buf = torch.stack([amp_obs] * self.alg.amp_data.preload_transition_steps, dim=1)
         self.train_mode()  # switch to train mode (for dropout for example)
 
         # Book keeping
@@ -270,13 +272,18 @@ class AmpOnPolicyRunner:
                     reset_env_ids = self.env.reset_env_ids
                     terminal_amp_states = self.env.get_amp_obs_for_expert_trans()[reset_env_ids]
                     next_amp_obs_with_term[reset_env_ids] = terminal_amp_states
+                    amp_obs_history_buf = torch.cat([amp_obs_history_buf[:, 1:],
+                                                      next_amp_obs_with_term.unsqueeze(1)], dim=1)
 
                     rewards, amp_rewards, task_rewards = self.alg.discriminator.predict_amp_reward(
-                        amp_obs, next_amp_obs_with_term, rewards, normalizer=self.alg.amp_normalizer
+                        amp_obs_history_buf, rewards, normalizer=self.alg.amp_normalizer
                     )
                     amp_obs = torch.clone(next_amp_obs)
-                    self.alg.process_env_step(rewards, dones, infos, next_amp_obs_with_term)
+                    self.alg.process_env_step(rewards, dones, infos, amp_obs_history_buf)
 
+                    amp_obs_history_buf[reset_env_ids] = torch.stack([amp_obs[reset_env_ids]] *
+                                                                      self.alg.amp_data.preload_transition_steps, dim=1)
+                    
                     # Extract intrinsic rewards (only for logging)
                     intrinsic_rewards = self.alg.intrinsic_rewards if self.alg.rnd else None
 
