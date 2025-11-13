@@ -67,6 +67,7 @@ class T1RewardCfg:
     lin_vel_z_l2 = RewTerm(func=mdp.lin_vel_z_l2, weight=-1.0)
     ang_vel_xy_l2 = RewTerm(func=mdp.ang_vel_xy_l2, weight=-0.05)
     energy = RewTerm(func=mdp.energy, weight=-1e-3)
+    torque = RewTerm(func=mdp.joint_torques_l2, weight=-1e-4)
     dof_vel_l2 = RewTerm(func=mdp.joint_vel_l2, weight=-1e-3)
     dof_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.1)
@@ -112,7 +113,7 @@ class T1RewardCfg:
         weight=-2.0,
         params={"sensor_cfg": SceneEntityCfg("contact_sensor", body_names=[".*_foot_link"])},
     )
-    dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-2.0)
+    dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-20.0)
     feet_y_distance = RewTerm(func=mdp.feet_y_distance, weight=-2.0)
 
 
