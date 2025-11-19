@@ -70,10 +70,10 @@ T1_CFG = ArticulationCfg(
                 ".*_Elbow_Yaw": 18.0,
             },
             velocity_limit_sim={
-                ".*_Shoulder_Pitch": 18.84,
-                ".*_Shoulder_Roll": 18.84,
-                ".*_Elbow_Pitch": 18.84,
-                ".*_Elbow_Yaw": 18.84,
+                ".*_Shoulder_Pitch": 7.33,
+                ".*_Shoulder_Roll": 7.33,
+                ".*_Elbow_Pitch": 7.33,
+                ".*_Elbow_Yaw": 7.33,
             },
             stiffness={
                 ".*_Shoulder_Pitch": 50.,
@@ -96,8 +96,8 @@ T1_CFG = ArticulationCfg(
         ),
         "waist": ImplicitActuatorCfg(
             joint_names_expr=["Waist"],
-            effort_limit_sim=30.0,
-            velocity_limit_sim=10.88,
+            effort_limit_sim=25.0,
+            velocity_limit_sim=12.57,
             stiffness=200.,
             damping=5.,
             armature=0.0478125,
@@ -110,16 +110,16 @@ T1_CFG = ArticulationCfg(
                 ".*_Knee_Pitch",
             ],
             effort_limit_sim={
-                ".*_Hip_Pitch": 60.,
+                ".*_Hip_Pitch": 45.,
                 ".*_Hip_Roll": 25.,
                 ".*_Hip_Yaw": 25.,
-                ".*_Knee_Pitch": 90.,
+                ".*_Knee_Pitch": 60.,
             },
             velocity_limit_sim={
-                ".*_Hip_Pitch": 12.5,
-                ".*_Hip_Roll": 10.9,
-                ".*_Hip_Yaw": 10.9,
-                ".*_Knee_Pitch": 11.7,
+                ".*_Hip_Pitch": 16.76,
+                ".*_Hip_Roll": 12.57,
+                ".*_Hip_Yaw": 12.57,
+                ".*_Knee_Pitch": 12.57,
             },
             stiffness={
                 ".*_Hip_Pitch": 200.,
