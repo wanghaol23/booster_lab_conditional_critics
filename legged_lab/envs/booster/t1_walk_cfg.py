@@ -47,15 +47,6 @@ from legged_lab.mdp.commands_cfg import MultiUniformVelocityCommandCfg
 
 
 @configclass
-class GaitCfg:
-    gait_air_ratio_l: float = 0.38
-    gait_air_ratio_r: float = 0.38
-    gait_phase_offset_l: float = 0.38
-    gait_phase_offset_r: float = 0.88
-    gait_cycle: float = 0.85
-
-
-@configclass
 class T1RewardCfg:
     # survival = RewTerm(func=mdp.survival, weight=0.0)
     track_lin_vel_x_exp = RewTerm(func=mdp.track_filtered_lin_vel_x_yaw_frame_exp, weight=2.0, params={"std": 0.5})
@@ -149,7 +140,6 @@ class T1WalkFlatEnvCfg:
         terminate_height=0.4,
     )
     reward = T1RewardCfg()
-    gait = GaitCfg()
     normalization: NormalizationCfg = NormalizationCfg(
         obs_scales=ObsScalesCfg(
             lin_vel=1.0,
