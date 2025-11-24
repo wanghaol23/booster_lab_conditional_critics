@@ -10,7 +10,7 @@
 
 ## Overview
 
-This framework is an RL-based locomotion control system designed for booster humanoid robots. It integrates AMP-style rewards with periodic gait rewards, facilitating natural, stable, and efficient walking and running behaviors.
+This framework is an RL-based locomotion control system designed for booster humanoid robots. It integrates AMP-style rewards with task specific rewards, facilitating natural, stable, and efficient walking and running behaviors.
 
 The codebase is built on IsaacLab, supports Sim2Sim transfer to MuJoCo, and features a modular architecture for seamless customization and extension. 
 
