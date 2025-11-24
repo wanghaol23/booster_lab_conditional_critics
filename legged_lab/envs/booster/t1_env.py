@@ -346,8 +346,14 @@ class T1Env(VecEnv):
                 global_env_step_count=self.sim_step_counter // self.cfg.sim.decimation,
             )
         frames = self.amp_loader.get_full_frame_batch(len(env_ids))
-        self._reset_dofs_amp(env_ids, frames)
-        self._reset_root_states_amp(env_ids, frames)
+        # select 80% of the envs to start from reference motions else start from default pose
+        num_rsi = int(0.8 * len(env_ids))
+        if num_rsi > 0:
+            rsi_env_ids = env_ids[torch.randperm(len(env_ids))[:num_rsi]]
+        else:
+            rsi_env_ids = torch.tensor([], dtype=torch.long, device=self.device)
+        self._reset_dofs_amp(rsi_env_ids, frames[:num_rsi])
+        self._reset_root_states_amp(rsi_env_ids, frames[:num_rsi])
 
         reward_extras = self.reward_manager.reset(env_ids)
         self.extras["log"].update(reward_extras)

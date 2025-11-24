@@ -55,7 +55,7 @@ def track_filtered_lin_vel_x_yaw_frame_exp(
         env: BaseEnv | T1Env, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
 ) -> torch.Tensor:
     lin_vel_error = torch.square(env.command_generator.command[:, 0] - env.filtered_lin_vel[:, 0])
-    tracking_sigma = 0.8 * torch.clip(env.command_generator.command.square().sum(dim=-1), max=1.0) * std**2 + 0.2 * std**2
+    tracking_sigma = std ** 2
     return torch.exp(-lin_vel_error / tracking_sigma)
 
 
@@ -75,7 +75,7 @@ def track_filtered_lin_vel_y_yaw_frame_exp(
         env: BaseEnv | T1Env, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
 ) -> torch.Tensor:
     lin_vel_error = torch.square(env.command_generator.command[:, 1] - env.filtered_lin_vel[:, 1])
-    tracking_sigma = 0.8 * torch.clip(env.command_generator.command.square().sum(dim=-1), max=1.0) * std**2 + 0.2 * std**2
+    tracking_sigma = std ** 2
     return torch.exp(-lin_vel_error / tracking_sigma)
 
 
@@ -92,7 +92,7 @@ def track_filtered_ang_vel_z_world_exp(
         env: BaseEnv | T1Env, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
 ) -> torch.Tensor:
     ang_vel_error = torch.square(env.command_generator.command[:, 2] - env.filtered_ang_vel[:, 2])
-    tracking_sigma = 0.8 * torch.clip(env.command_generator.command.square().sum(dim=-1), max=1.0) * std**2 + 0.2 * std**2
+    tracking_sigma = std ** 2
     return torch.exp(-ang_vel_error / tracking_sigma)
 
 
