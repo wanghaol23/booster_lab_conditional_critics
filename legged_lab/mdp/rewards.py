@@ -55,7 +55,7 @@ def track_filtered_lin_vel_x_yaw_frame_exp(
         env: BaseEnv | T1Env, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
 ) -> torch.Tensor:
     lin_vel_error = torch.square(env.command_generator.command[:, 0] - env.filtered_lin_vel[:, 0])
-    tracking_sigma = 0.8 * torch.clip(env.command_generator.command.square().sum(dim=-1), max=1.0) * std**2 + 0.2 * std**2
+    tracking_sigma = std ** 2
     return torch.exp(-lin_vel_error / tracking_sigma)
 
 
@@ -75,7 +75,7 @@ def track_filtered_lin_vel_y_yaw_frame_exp(
         env: BaseEnv | T1Env, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
 ) -> torch.Tensor:
     lin_vel_error = torch.square(env.command_generator.command[:, 1] - env.filtered_lin_vel[:, 1])
-    tracking_sigma = 0.8 * torch.clip(env.command_generator.command.square().sum(dim=-1), max=1.0) * std**2 + 0.2 * std**2
+    tracking_sigma = std ** 2
     return torch.exp(-lin_vel_error / tracking_sigma)
 
 
@@ -92,7 +92,7 @@ def track_filtered_ang_vel_z_world_exp(
         env: BaseEnv | T1Env, std: float, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")
 ) -> torch.Tensor:
     ang_vel_error = torch.square(env.command_generator.command[:, 2] - env.filtered_ang_vel[:, 2])
-    tracking_sigma = 0.8 * torch.clip(env.command_generator.command.square().sum(dim=-1), max=1.0) * std**2 + 0.2 * std**2
+    tracking_sigma = std ** 2
     return torch.exp(-ang_vel_error / tracking_sigma)
 
 
@@ -296,80 +296,3 @@ def feet_y_distance(env: T1Env) -> torch.Tensor:
     y_vel_flag = torch.abs(env.command_generator.command[:, 1]) < 0.1
     return y_distance_b * y_vel_flag
 
-
-# Periodic gait-based reward function
-def gait_clock(phase, air_ratio, delta_t):
-    """
-    Generate periodic gait clock signals for foot swing and stance phases.
-
-    This function constructs two phase-dependent signals:
-    - `I_frc`: active during swing phase (used for penalizing ground force)
-    - `I_spd`: active during stance phase (used for penalizing foot speed)
-
-    Transitions between swing and stance are smoothed within a margin of `delta_t`
-    to create differentiable transitions.
-
-    Parameters
-    ----------
-    phase : torch.Tensor
-        Normalized gait phase in [0, 1], shape: [num_envs].
-    air_ratio : torch.Tensor
-        Proportion of the gait cycle spent in swing phase, shape: [num_envs].
-    delta_t : float
-        Transition width around phase boundaries for smooth interpolation.
-
-    Returns
-    -------
-    I_frc : torch.Tensor
-        Gait-based swing-phase clock signal, range [0, 1], shape: [num_envs].
-    I_spd : torch.Tensor
-        Gait-based stance-phase clock signal, range [0, 1], shape: [num_envs].
-
-    Notes
-    -----
-    - The transitions at the boundaries (e.g., swing→stance) are linear interpolations.
-    - Used in reward shaping to associate expected behavior with gait phases.
-    """
-    swing_flag = (phase >= delta_t) & (phase <= (air_ratio - delta_t))
-    stand_flag = (phase >= (air_ratio + delta_t)) & (phase <= (1 - delta_t))
-
-    trans_flag1 = phase < delta_t
-    trans_flag2 = (phase > (air_ratio - delta_t)) & (phase < (air_ratio + delta_t))
-    trans_flag3 = phase > (1 - delta_t)
-
-    I_frc = (
-        1.0 * swing_flag
-        + (0.5 + phase / (2 * delta_t)) * trans_flag1
-        - (phase - air_ratio - delta_t) / (2.0 * delta_t) * trans_flag2
-        + 0.0 * stand_flag
-        + (phase - 1 + delta_t) / (2 * delta_t) * trans_flag3
-    )
-    I_spd = 1.0 - I_frc
-    return I_frc, I_spd
-
-
-def gait_feet_frc_perio(env: T1Env, delta_t: float = 0.02) -> torch.Tensor:
-    """Penalize foot force during the swing phase of the gait."""
-    left_frc_swing_mask = gait_clock(env.gait_phase[:, 0], env.phase_ratio[:, 0], delta_t)[0]
-    right_frc_swing_mask = gait_clock(env.gait_phase[:, 1], env.phase_ratio[:, 1], delta_t)[0]
-    left_frc_score = left_frc_swing_mask * (torch.exp(-200 * torch.square(env.avg_feet_force_per_step[:, 0])))
-    right_frc_score = right_frc_swing_mask * (torch.exp(-200 * torch.square(env.avg_feet_force_per_step[:, 1])))
-    return left_frc_score + right_frc_score
-
-
-def gait_feet_spd_perio(env: T1Env, delta_t: float = 0.02) -> torch.Tensor:
-    """Penalize foot speed during the support phase of the gait."""
-    left_spd_support_mask = gait_clock(env.gait_phase[:, 0], env.phase_ratio[:, 0], delta_t)[1]
-    right_spd_support_mask = gait_clock(env.gait_phase[:, 1], env.phase_ratio[:, 1], delta_t)[1]
-    left_spd_score = left_spd_support_mask * (torch.exp(-100 * torch.square(env.avg_feet_speed_per_step[:, 0])))
-    right_spd_score = right_spd_support_mask * (torch.exp(-100 * torch.square(env.avg_feet_speed_per_step[:, 1])))
-    return left_spd_score + right_spd_score
-
-
-def gait_feet_frc_support_perio(env: T1Env, delta_t: float = 0.02) -> torch.Tensor:
-    """Reward that promotes proper support force during stance (support) phase."""
-    left_frc_support_mask = gait_clock(env.gait_phase[:, 0], env.phase_ratio[:, 0], delta_t)[1]
-    right_frc_support_mask = gait_clock(env.gait_phase[:, 1], env.phase_ratio[:, 1], delta_t)[1]
-    left_frc_score = left_frc_support_mask * (1 - torch.exp(-10 * torch.square(env.avg_feet_force_per_step[:, 0])))
-    right_frc_score = right_frc_support_mask * (1 - torch.exp(-10 * torch.square(env.avg_feet_force_per_step[:, 1])))
-    return left_frc_score + right_frc_score

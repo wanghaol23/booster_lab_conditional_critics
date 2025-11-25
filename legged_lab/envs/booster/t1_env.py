@@ -115,6 +115,7 @@ class T1Env(VecEnv):
 
         self.max_episode_length_s = self.cfg.scene.max_episode_length_s
         self.max_episode_length = np.ceil(self.max_episode_length_s / self.step_dt)
+        self.num_dofs = self.robot.data.default_joint_pos.shape[1]
         self.num_actions = self.robot.data.default_joint_pos.shape[1]
         self.clip_actions = self.cfg.normalization.clip_actions
         self.clip_obs = self.cfg.normalization.clip_observations
@@ -135,6 +136,7 @@ class T1Env(VecEnv):
                 device=self.device,
             )
             self.action_buffer.set_time_lag(time_lags, torch.arange(self.num_envs, device=self.device))
+        self.delay_substeps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
 
         self.robot_cfg = SceneEntityCfg(name="robot")
         self.robot_cfg.resolve(self.scene)
@@ -238,6 +240,12 @@ class T1Env(VecEnv):
         self.action = torch.zeros(
             self.num_envs, self.num_actions, dtype=torch.float, device=self.device, requires_grad=False
         )
+        self.dof_targets = torch.zeros(
+            self.num_envs, self.num_dofs, dtype=torch.float, device=self.device, requires_grad=False
+        )
+        self.last_dof_targets = torch.zeros(
+            self.num_envs, self.num_dofs, dtype=torch.float, device=self.device, requires_grad=False
+        )
         self.avg_feet_force_per_step = torch.zeros(
             self.num_envs, len(self.feet_cfg.body_ids), dtype=torch.float, device=self.device, requires_grad=False
         )
@@ -321,6 +329,7 @@ class T1Env(VecEnv):
         self.avg_feet_speed_per_step[env_ids] = 0.0
         self.filtered_lin_vel[env_ids] = 0.0
         self.filtered_ang_vel[env_ids] = 0.0
+        self.delay_substeps[env_ids] = torch.randint(0, self.cfg.sim.decimation, (len(env_ids),), device=self.device)
 
         self.extras["log"] = dict()
         if self.cfg.scene.terrain_generator is not None:
@@ -337,8 +346,14 @@ class T1Env(VecEnv):
                 global_env_step_count=self.sim_step_counter // self.cfg.sim.decimation,
             )
         frames = self.amp_loader.get_full_frame_batch(len(env_ids))
-        self._reset_dofs_amp(env_ids, frames)
-        self._reset_root_states_amp(env_ids, frames)
+        # select 80% of the envs to start from reference motions else start from default pose
+        num_rsi = int(0.8 * len(env_ids))
+        if num_rsi > 0:
+            rsi_env_ids = env_ids[torch.randperm(len(env_ids))[:num_rsi]]
+        else:
+            rsi_env_ids = torch.tensor([], dtype=torch.long, device=self.device)
+        self._reset_dofs_amp(rsi_env_ids, frames[:num_rsi])
+        self._reset_root_states_amp(rsi_env_ids, frames[:num_rsi])
 
         reward_extras = self.reward_manager.reset(env_ids)
         self.extras["log"].update(reward_extras)
@@ -348,6 +363,7 @@ class T1Env(VecEnv):
         self.actor_obs_buffer.reset(env_ids)
         self.critic_obs_buffer.reset(env_ids)
         self.action_buffer.reset(env_ids)
+        self.last_dof_targets[env_ids] = self.robot.data.default_joint_pos[env_ids]
         self.episode_length_buf[env_ids] = 0
 
         self.scene.write_data_to_sim()
@@ -384,7 +400,7 @@ class T1Env(VecEnv):
         delayed_actions = self.action_buffer.compute(actions)
         self.action = torch.clip(delayed_actions, -self.clip_actions, self.clip_actions).to(self.device)
 
-        processed_actions = self.action * self.action_scale + self.robot.data.default_joint_pos
+        self.dof_targets[:] = self.action * self.action_scale + self.robot.data.default_joint_pos
 
         self.avg_feet_force_per_step = torch.zeros(
             self.num_envs, len(self.feet_cfg.body_ids), dtype=torch.float, device=self.device, requires_grad=False
@@ -392,9 +408,10 @@ class T1Env(VecEnv):
         self.avg_feet_speed_per_step = torch.zeros(
             self.num_envs, len(self.feet_cfg.body_ids), dtype=torch.float, device=self.device, requires_grad=False
         )
-        for _ in range(self.cfg.sim.decimation):
+        for i in range(self.cfg.sim.decimation):
             self.sim_step_counter += 1
-            self.robot.set_joint_position_target(processed_actions)
+            self.last_dof_targets[self.delay_substeps == i] = self.dof_targets[self.delay_substeps == i]
+            self.robot.set_joint_position_target(self.last_dof_targets)
             self.scene.write_data_to_sim()
             self.sim.step(render=False)
             self.scene.update(dt=self.physics_dt)
@@ -456,12 +473,11 @@ class T1Env(VecEnv):
             noise_vec[0:3] = noise_scales.ang_vel * self.obs_scales.ang_vel
             noise_vec[3:6] = noise_scales.projected_gravity * self.obs_scales.projected_gravity
             noise_vec[6:9] = 0
-            noise_vec[9 : 9 + self.num_actions] = noise_scales.joint_pos * self.obs_scales.joint_pos
-            noise_vec[9 + self.num_actions : 9 + self.num_actions * 2] = (
+            noise_vec[9 : 9 + self.num_dofs] = noise_scales.joint_pos * self.obs_scales.joint_pos
+            noise_vec[9 + self.num_dofs : 9 + self.num_dofs * 2] = (
                 noise_scales.joint_vel * self.obs_scales.joint_vel
             )
-            noise_vec[9 + self.num_actions * 2 : 9 + self.num_actions * 3] = 0.0
-            # noise_vec[9 + self.num_actions * 3 : 9 + self.num_actions * 3] = 0.0
+            noise_vec[9 + self.num_dofs * 2 : 9 + self.num_dofs * 2 + self.num_actions] = 0.0
             self.noise_scale_vec = noise_vec
 
             if self.cfg.scene.height_scanner.enable_height_scan:

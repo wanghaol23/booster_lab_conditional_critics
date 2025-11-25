@@ -47,15 +47,6 @@ from legged_lab.mdp.commands_cfg import MultiUniformVelocityCommandCfg
 
 
 @configclass
-class GaitCfg:
-    gait_air_ratio_l: float = 0.38
-    gait_air_ratio_r: float = 0.38
-    gait_phase_offset_l: float = 0.38
-    gait_phase_offset_r: float = 0.88
-    gait_cycle: float = 0.85
-
-
-@configclass
 class T1RewardCfg:
     # survival = RewTerm(func=mdp.survival, weight=0.0)
     track_lin_vel_x_exp = RewTerm(func=mdp.track_filtered_lin_vel_x_yaw_frame_exp, weight=2.0, params={"std": 0.5})
@@ -67,6 +58,7 @@ class T1RewardCfg:
     lin_vel_z_l2 = RewTerm(func=mdp.lin_vel_z_l2, weight=-1.0)
     ang_vel_xy_l2 = RewTerm(func=mdp.ang_vel_xy_l2, weight=-0.05)
     energy = RewTerm(func=mdp.energy, weight=-1e-3)
+    torque = RewTerm(func=mdp.joint_torques_l2, weight=-1e-4)
     dof_vel_l2 = RewTerm(func=mdp.joint_vel_l2, weight=-1e-3)
     dof_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.1)
@@ -112,7 +104,7 @@ class T1RewardCfg:
         weight=-2.0,
         params={"sensor_cfg": SceneEntityCfg("contact_sensor", body_names=[".*_foot_link"])},
     )
-    dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-2.0)
+    dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-20.0)
     feet_y_distance = RewTerm(func=mdp.feet_y_distance, weight=-2.0)
 
 
@@ -148,7 +140,6 @@ class T1WalkFlatEnvCfg:
         terminate_height=0.4,
     )
     reward = T1RewardCfg()
-    gait = GaitCfg()
     normalization: NormalizationCfg = NormalizationCfg(
         obs_scales=ObsScalesCfg(
             lin_vel=1.0,
@@ -211,6 +202,16 @@ class T1WalkFlatEnvCfg:
                     "num_buckets": 64,
                 },
             ),
+            randomize_joint_gains=EventTerm(
+                func=mdp.randomize_actuator_gains,
+                mode="startup",
+                params={
+                    "asset_cfg": SceneEntityCfg("robot"),
+                    "stiffness_distribution_params": (0.95, 1.05),
+                    "damping_distribution_params": (0.95, 1.05),
+                    "operation": "scale",
+                },
+            ),
             add_base_mass=EventTerm(
                 func=mdp.randomize_rigid_body_mass,
                 mode="startup",
@@ -220,29 +221,29 @@ class T1WalkFlatEnvCfg:
                     "operation": "add",
                 },
             ),
-            # reset_base=EventTerm(
-            #     func=mdp.reset_root_state_uniform,
-            #     mode="reset",
-            #     params={
-            #         "pose_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-3.14, 3.14)},
-            #         "velocity_range": {
-            #             "x": (-0.5, 0.5),
-            #             "y": (-0.5, 0.5),
-            #             "z": (-0.5, 0.5),
-            #             "roll": (-0.5, 0.5),
-            #             "pitch": (-0.5, 0.5),
-            #             "yaw": (-0.5, 0.5),
-            #         },
-            #     },
-            # ),
-            # reset_robot_joints=EventTerm(
-            #     func=mdp.reset_joints_by_scale,
-            #     mode="reset",
-            #     params={
-            #         "position_range": (0.5, 1.5),
-            #         "velocity_range": (0.0, 0.0),
-            #     },
-            # ),
+            reset_base=EventTerm(
+                func=mdp.reset_root_state_uniform,
+                mode="reset",
+                params={
+                    "pose_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-3.14, 3.14)},
+                    "velocity_range": {
+                        "x": (-0.1, 0.1),
+                        "y": (-0.1, 0.1),
+                        "z": (-0.1, 0.1),
+                        "roll": (-0.1, 0.1),
+                        "pitch": (-0.1, 0.1),
+                        "yaw": (-0.1, 0.1),
+                    },
+                },
+            ),
+            reset_robot_joints=EventTerm(
+                func=mdp.reset_joints_by_scale,
+                mode="reset",
+                params={
+                    "position_range": (0.8, 1.2),
+                    "velocity_range": (0.0, 0.0),
+                },
+            ),
             push_robot=EventTerm(
                 func=mdp.push_by_setting_velocity,
                 mode="interval",
@@ -302,7 +303,7 @@ class T1WalkAgentCfg(RslRlOnPolicyRunnerCfg):
     load_checkpoint = "model_.*.pt"
 
     # amp parameter
-    amp_reward_coef = 0.3
+    amp_reward_coef = 0.2
     amp_motion_files = glob.glob("legged_lab/envs/booster/datasets/motion_amp_expert/*")
     amp_num_preload_transitions = 200000
     amp_transition_steps = 5
