@@ -303,7 +303,7 @@ class T1WalkAgentCfg(RslRlOnPolicyRunnerCfg):
     load_checkpoint = "model_.*.pt"
 
     # amp parameter
-    amp_reward_coef = 0.3
+    amp_reward_coef = 0.2
     amp_motion_files = glob.glob("legged_lab/envs/booster/datasets/motion_amp_expert/*")
     amp_num_preload_transitions = 200000
     amp_transition_steps = 5
