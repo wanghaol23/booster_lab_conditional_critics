@@ -182,16 +182,16 @@
         <motor name="Right_Elbow_Pitch" joint="Right_Elbow_Pitch" ctrlrange="-18.0 18.0" ctrllimited="true" />
         <motor name="Right_Elbow_Yaw" joint="Right_Elbow_Yaw" ctrlrange="-18.0 18.0" ctrllimited="true" />
         <motor name="Waist" joint="Waist" ctrlrange="-30.0 30.0" ctrllimited="true" />
-        <motor name="Left_Hip_Pitch" joint="Left_Hip_Pitch" ctrlrange="-60.0 60.0" ctrllimited="true" />
-        <motor name="Left_Hip_Roll" joint="Left_Hip_Roll" ctrlrange="-30.0 30.0" ctrllimited="true" />
-        <motor name="Left_Hip_Yaw" joint="Left_Hip_Yaw" ctrlrange="-30.0 30.0" ctrllimited="true" />
-        <motor name="Left_Knee_Pitch" joint="Left_Knee_Pitch" ctrlrange="-90.0 90.0" ctrllimited="true" />
+        <motor name="Left_Hip_Pitch" joint="Left_Hip_Pitch" ctrlrange="-45.0 45.0" ctrllimited="true" />
+        <motor name="Left_Hip_Roll" joint="Left_Hip_Roll" ctrlrange="-25.0 25.0" ctrllimited="true" />
+        <motor name="Left_Hip_Yaw" joint="Left_Hip_Yaw" ctrlrange="-25.0 25.0" ctrllimited="true" />
+        <motor name="Left_Knee_Pitch" joint="Left_Knee_Pitch" ctrlrange="-60.0 60.0" ctrllimited="true" />
         <motor name="Left_Ankle_Pitch" joint="Left_Ankle_Pitch" ctrlrange="-24.0 24.0" ctrllimited="true" />
         <motor name="Left_Ankle_Roll" joint="Left_Ankle_Roll" ctrlrange="-15.0 15.0" ctrllimited="true" />
-        <motor name="Right_Hip_Pitch" joint="Right_Hip_Pitch" ctrlrange="-60.0 60.0" ctrllimited="true" />
-        <motor name="Right_Hip_Roll" joint="Right_Hip_Roll" ctrlrange="-30.0 30.0" ctrllimited="true" />
-        <motor name="Right_Hip_Yaw" joint="Right_Hip_Yaw" ctrlrange="-30.0 30.0" ctrllimited="true" />
-        <motor name="Right_Knee_Pitch" joint="Right_Knee_Pitch" ctrlrange="-90.0 90.0" ctrllimited="true" />
+        <motor name="Right_Hip_Pitch" joint="Right_Hip_Pitch" ctrlrange="-45.0 45.0" ctrllimited="true" />
+        <motor name="Right_Hip_Roll" joint="Right_Hip_Roll" ctrlrange="-25.0 25.0" ctrllimited="true" />
+        <motor name="Right_Hip_Yaw" joint="Right_Hip_Yaw" ctrlrange="-25.0 25.0" ctrllimited="true" />
+        <motor name="Right_Knee_Pitch" joint="Right_Knee_Pitch" ctrlrange="-60.0 60.0" ctrllimited="true" />
         <motor name="Right_Ankle_Pitch" joint="Right_Ankle_Pitch" ctrlrange="-24.0 24.0" ctrllimited="true" />
         <motor name="Right_Ankle_Roll" joint="Right_Ankle_Roll" ctrlrange="-15.0 15.0" ctrllimited="true" />
     </actuator>

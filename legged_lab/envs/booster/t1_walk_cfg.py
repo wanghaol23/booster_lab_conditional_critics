@@ -49,9 +49,9 @@ from legged_lab.mdp.commands_cfg import MultiUniformVelocityCommandCfg
 @configclass
 class T1RewardCfg:
     # survival = RewTerm(func=mdp.survival, weight=0.0)
-    track_lin_vel_x_exp = RewTerm(func=mdp.track_filtered_lin_vel_x_yaw_frame_exp, weight=2.0, params={"std": 0.5})
-    track_lin_vel_y_exp = RewTerm(func=mdp.track_filtered_lin_vel_y_yaw_frame_exp, weight=2.0, params={"std": 0.5})
-    track_ang_vel_z_exp = RewTerm(func=mdp.track_filtered_ang_vel_z_world_exp, weight=2.0, params={"std": 0.5})
+    track_lin_vel_x_exp = RewTerm(func=mdp.track_filtered_lin_vel_x_yaw_frame_exp, weight=3.0, params={"std": 0.5})
+    track_lin_vel_y_exp = RewTerm(func=mdp.track_filtered_lin_vel_y_yaw_frame_exp, weight=3.0, params={"std": 0.5})
+    track_ang_vel_z_exp = RewTerm(func=mdp.track_filtered_ang_vel_z_world_exp, weight=3.0, params={"std": 0.5})
     # tracking_lin_vel_x_l2 = RewTerm(func=mdp.tracking_lin_vel_x_yaw_frame_l2, weight=-1.0)
     # tracking_lin_vel_y_l2 = RewTerm(func=mdp.tracking_lin_vel_y_yaw_frame_l2, weight=-2.0)
     # tracking_ang_vel_z_l2 = RewTerm(func=mdp.track_ang_vel_z_world_l2, weight=-1.0)
@@ -157,8 +157,8 @@ class T1WalkFlatEnvCfg:
     )
     commands: MultiUniformVelocityCommandCfg = MultiUniformVelocityCommandCfg(
         resampling_time_range=(8.0, 12.0),
-        num_cases=2,
-        case_ratios=[0.2, 0.8],
+        num_cases=3,
+        case_ratios=[0.2, 0.6, 0.2],
         case_ranges=[
             MultiUniformVelocityCommandCfg.Ranges(
                 lin_vel_x=(-0.0, 0.0), lin_vel_y=(-0.0, 0.0), ang_vel_z=(-0.0, 0.0)
@@ -166,15 +166,9 @@ class T1WalkFlatEnvCfg:
             MultiUniformVelocityCommandCfg.Ranges(
                 lin_vel_x=(-0.6, 1.0), lin_vel_y=(-0.6, 0.6), ang_vel_z=(-1.5, 1.5)
             ),
-            # MultiUniformVelocityCommandCfg.Ranges(
-            #     lin_vel_x=(-0.6, 1.0), lin_vel_y=(-0.2, 0.2), ang_vel_z=(-0.5, 0.5)
-            # ),
-            # MultiUniformVelocityCommandCfg.Ranges(
-            #     lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.6, 0.6), ang_vel_z=(-0.1, 0.1)
-            # ),
-            # MultiUniformVelocityCommandCfg.Ranges(
-            #     lin_vel_x=(-0.1, 0.1), lin_vel_y=(-0.1, 0.1), ang_vel_z=(-1.57, 1.57)
-            # ),
+            MultiUniformVelocityCommandCfg.Ranges(
+                lin_vel_x=(1.0, 2.0), lin_vel_y=(-0.2, 0.2), ang_vel_z=(-0.5, 0.5)
+            ),
         ],
         debug_vis=True,
     )
