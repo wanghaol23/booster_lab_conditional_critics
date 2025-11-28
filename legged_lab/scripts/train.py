@@ -100,6 +100,10 @@ def train():
 
     runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
 
+    runner.env.sim.clear_all_callbacks()
+    runner.env.sim.clear_instance()
+    runner.env.sim.stop()
+
 
 if __name__ == "__main__":
     train()

@@ -1,6 +1,6 @@
 {
 "FrameDuration": 0.008333333333333333,
-"MotionWeight": 1.0,
+"MotionWeight": 2.0,
 
 "Frames":
 [
