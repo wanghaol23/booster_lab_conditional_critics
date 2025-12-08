@@ -13,9 +13,6 @@ import argparse
 
 from isaaclab.app import AppLauncher
 
-from legged_lab.utils import task_registry
-from rsl_rl.runners import AmpOnPolicyRunner, OnPolicyRunner
-
 # local imports
 import legged_lab.utils.cli_args as cli_args  # isort: skip
 
@@ -24,6 +21,7 @@ parser = argparse.ArgumentParser(description="Train an RL agent with RSL-RL.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
 parser.add_argument("--seed", type=int, default=None, help="Seed used for the environment")
+parser.add_argument("--save_path", type=str, default=".", help="Save path of logs.")
 
 # append RSL-RL cli arguments
 cli_args.add_rsl_rl_args(parser)
@@ -45,7 +43,8 @@ from isaaclab.utils.io import dump_yaml
 from isaaclab_tasks.utils import get_checkpoint_path
 
 from legged_lab.envs import *  # noqa:F401, F403
-from legged_lab.utils.cli_args import update_rsl_rl_cfg
+from legged_lab.utils import task_registry
+from rsl_rl.runners import AmpOnPolicyRunner, OnPolicyRunner
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
@@ -63,7 +62,7 @@ def train():
     if args_cli.num_envs is not None:
         env_cfg.scene.num_envs = args_cli.num_envs
 
-    agent_cfg = update_rsl_rl_cfg(agent_cfg, args_cli)
+    agent_cfg = cli_args.update_rsl_rl_cfg(agent_cfg, args_cli)
     env_cfg.scene.seed = agent_cfg.seed
 
     if args_cli.distributed:
@@ -76,8 +75,7 @@ def train():
         agent_cfg.seed = seed
 
     env = env_class(env_cfg, args_cli.headless)
-
-    log_root_path = os.path.join("logs", agent_cfg.experiment_name)
+    log_root_path = os.path.join(args_cli.save_path, "logs", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
 

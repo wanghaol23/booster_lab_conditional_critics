@@ -23,7 +23,7 @@ from isaaclab.sensors import ContactSensor, RayCaster
 from isaaclab.sensors.camera import TiledCamera
 from isaaclab.sim import PhysxCfg, SimulationContext
 from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
-from isaaclab.utils.math import quat_apply, quat_conjugate, quat_rotate
+from isaaclab.utils.math import quat_apply, quat_conjugate
 from scipy.spatial.transform import Rotation
 
 from legged_lab.envs.booster.t1_walk_cfg import T1WalkFlatEnvCfg
@@ -390,8 +390,8 @@ class T1Env(VecEnv):
         amp_root_orn = AMPLoader.get_root_rot_batch(frames)[:, [3, 0, 1, 2]]  # convert from (x, y, z, w) to (w, x, y, z)
         root_orn[env_ids] = amp_root_orn
         # set root velocities
-        root_lin_vel[env_ids] = quat_rotate(amp_root_orn, AMPLoader.get_linear_vel_batch(frames))
-        root_ang_vel[env_ids] = quat_rotate(amp_root_orn, AMPLoader.get_angular_vel_batch(frames))
+        root_lin_vel[env_ids] = quat_apply(amp_root_orn, AMPLoader.get_linear_vel_batch(frames))
+        root_ang_vel[env_ids] = quat_apply(amp_root_orn, AMPLoader.get_angular_vel_batch(frames))
 
         self.robot.write_root_pose_to_sim(torch.cat([root_pos, root_orn], dim=-1))
         self.robot.write_root_velocity_to_sim(torch.cat([root_lin_vel, root_ang_vel], dim=-1))
@@ -438,6 +438,7 @@ class T1Env(VecEnv):
         self.reset_buf, self.time_out_buf = self.check_reset()
         reward_buf = self.reward_manager.compute(self.step_dt)
         self.reset_env_ids = self.reset_buf.nonzero(as_tuple=False).flatten()
+        self.extras["terminal_amp_states"] = self.get_amp_obs_for_expert_trans()[self.reset_env_ids]
         self.reset(self.reset_env_ids)
 
         actor_obs, critic_obs = self.compute_observations()
@@ -519,12 +520,12 @@ class T1Env(VecEnv):
         left_hand_pos = (
             self.robot.data.body_state_w[:, self.elbow_body_ids[0], :3]
             - self.robot.data.root_state_w[:, 0:3]
-            + quat_rotate(self.robot.data.body_state_w[:, self.elbow_body_ids[0], 3:7], self.left_arm_local_vec)
+            + quat_apply(self.robot.data.body_state_w[:, self.elbow_body_ids[0], 3:7], self.left_arm_local_vec)
         )
         right_hand_pos = (
             self.robot.data.body_state_w[:, self.elbow_body_ids[1], :3]
             - self.robot.data.root_state_w[:, 0:3]
-            + quat_rotate(self.robot.data.body_state_w[:, self.elbow_body_ids[1], 3:7], self.right_arm_local_vec)
+            + quat_apply(self.robot.data.body_state_w[:, self.elbow_body_ids[1], 3:7], self.right_arm_local_vec)
         )
         left_hand_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), left_hand_pos)
         right_hand_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), right_hand_pos)

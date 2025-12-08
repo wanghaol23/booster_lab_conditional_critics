@@ -270,7 +270,7 @@ class AmpOnPolicyRunner:
                     # Account for terminal state transitions
                     next_amp_obs_with_term = torch.clone(next_amp_obs)
                     reset_env_ids = self.env.reset_env_ids
-                    terminal_amp_states = self.env.get_amp_obs_for_expert_trans()[reset_env_ids]
+                    terminal_amp_states = infos["terminal_amp_states"].to(self.device)
                     next_amp_obs_with_term[reset_env_ids] = terminal_amp_states
                     amp_obs_history_buf = torch.cat([amp_obs_history_buf[:, 1:],
                                                       next_amp_obs_with_term.unsqueeze(1)], dim=1)

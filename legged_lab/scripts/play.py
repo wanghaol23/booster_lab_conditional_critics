@@ -15,9 +15,6 @@ import os
 import torch
 from isaaclab.app import AppLauncher
 
-from legged_lab.utils import task_registry
-from rsl_rl.runners import AmpOnPolicyRunner, OnPolicyRunner
-
 # local imports
 import legged_lab.utils.cli_args as cli_args  # isort: skip
 
@@ -45,6 +42,8 @@ from isaaclab_tasks.utils import get_checkpoint_path
 
 from legged_lab.envs import *  # noqa:F401, F403
 from legged_lab.utils.cli_args import update_rsl_rl_cfg
+from legged_lab.utils import task_registry
+from rsl_rl.runners import AmpOnPolicyRunner, OnPolicyRunner
 
 
 def play():

@@ -1,7 +1,7 @@
 # Booster Lab: Direct IsaacLab Workflow for Booster Humanoid Robots with Adversarial Motion Priors
 
-[![IsaacSim](https://img.shields.io/badge/IsaacSim-4.5.0-silver.svg)](https://docs.omniverse.nvidia.com/isaacsim/latest/overview.html)
-[![Isaac Lab](https://img.shields.io/badge/IsaacLab-2.1.0-silver)](https://isaac-sim.github.io/IsaacLab)
+[![IsaacSim](https://img.shields.io/badge/IsaacSim-5.1.0-silver.svg)](https://docs.omniverse.nvidia.com/isaacsim/latest/overview.html)
+[![Isaac Lab](https://img.shields.io/badge/IsaacLab-2.3.1-silver)](https://isaac-sim.github.io/IsaacLab)
 [![RSL_RK](https://img.shields.io/badge/RSL_RL-2.3.1-silver)](https://github.com/leggedrobotics/rsl_rl)
 [![Python](https://img.shields.io/badge/python-3.10-blue.svg)](https://docs.python.org/3/whatsnew/3.10.html)
 [![Linux platform](https://img.shields.io/badge/platform-linux--64-orange.svg)](https://releases.ubuntu.com/22.04/)
@@ -15,7 +15,7 @@ This framework is an RL-based locomotion control system designed for booster hum
 The codebase is built on IsaacLab, supports Sim2Sim transfer to MuJoCo, and features a modular architecture for seamless customization and extension. 
 
 ## Installation
-Booster Lab is built with IsaacSim 4.5.0 and IsaacLab 2.1.0.
+Booster Lab is built with IsaacSim 5.1.0 and IsaacLab 2.3.1.
 
 - Install Isaac Lab by following the [installation guide](https://isaac-sim.github.io/IsaacLab/main/source/setup/installation/index.html). We recommend using the conda installation as it simplifies calling Python scripts from the terminal.
 
@@ -40,12 +40,6 @@ pip install -e .
 python legged_lab/scripts/train.py --task=t1_walk  --logger=swanlab --headless --num_envs=64
 ```
 
-TROUBLESHOOT: If you encounter an error related to boto3 when using the SWANLAB logger, please downgrade boto3 using the following command:
-
-```bash
-pip install boto3==1.26.160 s3transfer==0.6.1 --force-reinstall
-```
-
 ## Usage
 
 ### Dataset
@@ -53,7 +47,7 @@ pip install boto3==1.26.160 s3transfer==0.6.1 --force-reinstall
 - Dataset folder **`legged_lab/envs/booster/datasets/`**  
   Used during training as expert reference data for AMP.
 
-- Structure of AMP expert data file are the same as in [AMP_for_hardware](https://github.com/Alescontrela/AMP_for_hardware), the order of joints should be consistent with the robot model in URDF. It contians the following components:
+- Structure of AMP expert data file are the same as in [AMP_for_hardware](https://github.com/escontra/AMP_for_hardware), the order of joints should be consistent with the robot model in URDF. It contians the following components:
   - Root Position
   - Root Orientation
   - Joint Positions
