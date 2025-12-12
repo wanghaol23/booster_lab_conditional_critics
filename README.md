@@ -14,6 +14,24 @@ This framework is an RL-based locomotion control system designed for booster hum
 
 The codebase is built on IsaacLab, supports Sim2Sim transfer to MuJoCo, and features a modular architecture for seamless customization and extension. 
 
+## Train on AutoDL
+
+You can train the policy on [AutoDL](https://www.autodl.com/) platform, which provides GPU resources for AI research. But note that you need to set up system proxy for downloading IsaacSim and IsaacLab packages.
+
+### Set up proxy
+
+You can follow the instructions in [this guide](https://cccedric.github.io/blog/2025/clash/) to set up the proxy for IsaacSim and IsaacLab installation.
+
+### Install system dependencies
+
+AutoDL lacks some system dependencies required by IsaacSim and IsaacLab. You can install them using the following commands:
+
+```bash
+sudo apt update
+sudo apt install -y libxt6 libx11-6 libxext6 libgl1-mesa-glx libglfw3
+sudo apt install -y libglu1-mesa libgl1-mesa-glx libgl1-mesa-dev
+```
+
 ## Installation
 Booster Lab is built with IsaacSim 5.1.0 and IsaacLab 2.3.1.
 
