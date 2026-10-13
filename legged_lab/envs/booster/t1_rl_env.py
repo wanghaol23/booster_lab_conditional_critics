@@ -23,27 +23,15 @@ from isaaclab.sensors import ContactSensor, RayCaster
 from isaaclab.sensors.camera import TiledCamera
 from isaaclab.sim import PhysxCfg, SimulationContext
 from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
-from isaaclab.utils.math import quat_apply, quat_conjugate
-from scipy.spatial.transform import Rotation
 
-from legged_lab.envs.booster.t1_walk_cfg import T1WalkFlatEnvCfg
+from legged_lab.envs.booster.t1_rl_cfg import T1RLFlatEnvCfg
 from legged_lab.utils.env_utils.scene import SceneCfg
 from rsl_rl.env import VecEnv
-from rsl_rl.utils import AMPLoader
 
 
-class T1Env(VecEnv):
-    def __init__(
-        self,
-        cfg: (
-            T1WalkFlatEnvCfg
-        ),
-        headless,
-    ):
-        self.cfg: (
-            T1WalkFlatEnvCfg
-        )
-
+class T1RLEnv(VecEnv):
+    """Standalone PPO locomotion with contralateral arm swing and an explicit gait clock."""
+    def __init__(self, cfg: T1RLFlatEnvCfg, headless: bool):
         self.cfg = cfg
         self.headless = headless
         self.device = self.cfg.device
@@ -95,14 +83,6 @@ class T1Env(VecEnv):
 
         self.init_buffers()
 
-        self.amp_loader = AMPLoader(
-            motion_files=self.cfg.amp_motion_files, 
-            device=self.device, 
-            time_between_frames=self.step_dt,
-            num_preload_transitions=50000,
-            preload_transition_steps=2,
-        )
-        self.motion_len = self.amp_loader.trajectory_num_frames[0]
 
         env_ids = torch.arange(self.num_envs, device=self.device)
         self.event_manager = EventManager(self.cfg.domain_rand.events, self)
@@ -112,6 +92,8 @@ class T1Env(VecEnv):
 
     def init_buffers(self):
         self.extras = {}
+        self.gait_phase = torch.zeros(self.num_envs, device=self.device)
+        self.gait_frequency = torch.zeros_like(self.gait_phase)
 
         self.max_episode_length_s = self.cfg.scene.max_episode_length_s
         self.max_episode_length = np.ceil(self.max_episode_length_s / self.step_dt)
@@ -146,52 +128,12 @@ class T1Env(VecEnv):
         self.termination_contact_cfg.resolve(self.scene)
         self.feet_cfg = SceneEntityCfg(name="contact_sensor", body_names=self.cfg.robot.feet_body_names)
         self.feet_cfg.resolve(self.scene)
+        self.gait_feet_ids, _ = self.contact_sensor.find_bodies(
+            ["left_foot_link", "right_foot_link"], preserve_order=True
+        )
 
         self.feet_body_ids, _ = self.robot.find_bodies(
             name_keys=["left_foot_link", "right_foot_link"], preserve_order=True
-        )
-        self.elbow_body_ids, _ = self.robot.find_bodies(
-            name_keys=["left_hand_link", "right_hand_link"], preserve_order=True
-        )
-        self.left_leg_ids, _ = self.robot.find_joints(
-            name_keys=[
-                "Left_Hip_Pitch",
-                "Left_Hip_Roll",
-                "Left_Hip_Yaw",
-                "Left_Knee_Pitch",
-                "Left_Ankle_Pitch",
-                "Left_Ankle_Roll"
-            ],
-            preserve_order=True,
-        )
-        self.left_leg_without_feet_ids, _ = self.robot.find_joints(
-            name_keys=[
-                "Left_Hip_Pitch",
-                "Left_Hip_Roll",
-                "Left_Hip_Yaw",
-                "Left_Knee_Pitch",
-            ],
-            preserve_order=True,
-        )
-        self.right_leg_ids, _ = self.robot.find_joints(
-            name_keys=[
-                "Right_Hip_Pitch",
-                "Right_Hip_Roll",
-                "Right_Hip_Yaw",
-                "Right_Knee_Pitch",
-                "Right_Ankle_Pitch",
-                "Right_Ankle_Roll"
-            ],
-            preserve_order=True,
-        )
-        self.right_leg_without_feet_ids, _ = self.robot.find_joints(
-            name_keys=[
-                "Right_Hip_Pitch",
-                "Right_Hip_Roll",
-                "Right_Hip_Yaw",
-                "Right_Knee_Pitch",
-            ],
-            preserve_order=True,
         )
         self.waist_ids, _ = self.robot.find_joints(name_keys=["Waist"], preserve_order=True)
         self.left_arm_ids, _ = self.robot.find_joints(
@@ -212,23 +154,22 @@ class T1Env(VecEnv):
             ],
             preserve_order=True,
         )
-        self.ankle_joint_ids, _ = self.robot.find_joints(
-            name_keys=["Left_Ankle_Pitch", "Left_Ankle_Roll", "Right_Ankle_Pitch", "Right_Ankle_Roll"],
-            preserve_order=True,
+        self.shoulder_pitch_ids, _ = self.robot.find_joints(
+            name_keys=["Left_Shoulder_Pitch", "Right_Shoulder_Pitch"], preserve_order=True
         )
-        self.joint_names = self.robot.data.joint_names
-        print(f"Joint names: {self.joint_names}")
-        self.isaac2urdf_idx = self.left_arm_ids + self.right_arm_ids + self.waist_ids + self.left_leg_ids + self.right_leg_ids
-        self.urdf2isaac_idx = [self.isaac2urdf_idx.index(i) for i in range(len(self.joint_names))]
+        self.hip_pitch_ids, _ = self.robot.find_joints(
+            name_keys=["Left_Hip_Pitch", "Right_Hip_Pitch"], preserve_order=True
+        )
+        self.upper_body_posture_ids = [
+            joint_id for joint_id in self.left_arm_ids + self.right_arm_ids + self.waist_ids
+            if joint_id not in self.shoulder_pitch_ids
+        ]
         self.obs_scales = self.cfg.normalization.obs_scales
         self.add_noise = self.cfg.noise.add_noise
 
         self.episode_length_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
         self.sim_step_counter = 0
         self.time_out_buf = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
-
-        self.left_arm_local_vec = torch.tensor([0.0, 0.22, 0.0], device=self.device).repeat((self.num_envs, 1))
-        self.right_arm_local_vec = torch.tensor([0.0, -0.22, 0.0], device=self.device).repeat((self.num_envs, 1))
 
         self.filtered_lin_vel = torch.zeros(
             self.num_envs, 3, dtype=torch.float, device=self.device, requires_grad=False
@@ -253,6 +194,14 @@ class T1Env(VecEnv):
             self.num_envs, len(self.feet_cfg.body_ids), dtype=torch.float, device=self.device, requires_grad=False
         )
         self.init_obs_buffer()
+
+    def gait_active(self):
+        return torch.linalg.vector_norm(self.command_generator.command, dim=-1) > self.cfg.gait_command_threshold
+
+    def advance_gait(self):
+        self.gait_phase = torch.remainder(
+            self.gait_phase + self.step_dt * self.gait_frequency * self.gait_active(), 1.0
+        )
 
     def compute_current_observations(self):
         robot = self.robot
@@ -282,7 +231,10 @@ class T1Env(VecEnv):
             [root_lin_vel * self.obs_scales.lin_vel, current_actor_obs, feet_contact], dim=-1
         )
 
-        return current_actor_obs, current_critic_obs
+        angle = 2 * torch.pi * self.gait_phase
+        clock = torch.stack((angle.cos(), angle.sin()), dim=-1)
+        clock *= self.gait_active().unsqueeze(-1)
+        return torch.cat((current_actor_obs, clock), dim=-1), torch.cat((current_critic_obs, clock), dim=-1)
 
     def compute_observations(self):
         current_actor_obs, current_critic_obs = self.compute_current_observations()
@@ -324,6 +276,11 @@ class T1Env(VecEnv):
         if len(env_ids) == 0:
             return
 
+        self.gait_phase[env_ids] = 0.0
+        self.gait_frequency[env_ids] = torch.empty(len(env_ids), device=self.device).uniform_(
+            *self.cfg.gait_frequency_range
+        )
+
         # Reset buffer
         self.avg_feet_force_per_step[env_ids] = 0.0
         self.avg_feet_speed_per_step[env_ids] = 0.0
@@ -345,15 +302,6 @@ class T1Env(VecEnv):
                 dt=self.step_dt,
                 global_env_step_count=self.sim_step_counter // self.cfg.sim.decimation,
             )
-        frames = self.amp_loader.get_full_frame_batch(len(env_ids))
-        # select 80% of the envs to start from reference motions else start from default pose
-        num_rsi = int(0.8 * len(env_ids))
-        if num_rsi > 0:
-            rsi_env_ids = env_ids[torch.randperm(len(env_ids))[:num_rsi]]
-        else:
-            rsi_env_ids = torch.tensor([], dtype=torch.long, device=self.device)
-        self._reset_dofs_amp(rsi_env_ids, frames[:num_rsi])
-        self._reset_root_states_amp(rsi_env_ids, frames[:num_rsi])
 
         reward_extras = self.reward_manager.reset(env_ids)
         self.extras["log"].update(reward_extras)
@@ -369,34 +317,8 @@ class T1Env(VecEnv):
         self.scene.write_data_to_sim()
         self.sim.forward()
 
-    def _reset_dofs_amp(self, env_ids, frames):
-        joint_pos = self.robot.data.joint_pos
-        joint_vel = self.robot.data.joint_vel
-        joint_pos[env_ids] = AMPLoader.get_joint_pose_batch(frames)[:, self.urdf2isaac_idx]
-        joint_vel[env_ids] = AMPLoader.get_joint_vel_batch(frames)[:, self.urdf2isaac_idx]
-        self.robot.write_joint_position_to_sim(joint_pos)
-        self.robot.write_joint_velocity_to_sim(joint_vel)
-
-    def _reset_root_states_amp(self, env_ids, frames):
-        # base position
-        root_pos = self.robot.data.root_pos_w
-        root_orn = self.robot.data.root_quat_w
-        root_lin_vel = self.robot.data.root_lin_vel_w
-        root_ang_vel = self.robot.data.root_ang_vel_w
-        # set root states
-        amp_root_pos = AMPLoader.get_root_pos_batch(frames)
-        root_pos[env_ids] = self.scene.env_origins[env_ids] + amp_root_pos
-        root_pos[env_ids, 2] += 0.05  # slight offset to avoid initial ground penetration
-        amp_root_orn = AMPLoader.get_root_rot_batch(frames)[:, [3, 0, 1, 2]]  # convert from (x, y, z, w) to (w, x, y, z)
-        root_orn[env_ids] = amp_root_orn
-        # set root velocities
-        root_lin_vel[env_ids] = quat_apply(amp_root_orn, AMPLoader.get_linear_vel_batch(frames))
-        root_ang_vel[env_ids] = quat_apply(amp_root_orn, AMPLoader.get_angular_vel_batch(frames))
-
-        self.robot.write_root_pose_to_sim(torch.cat([root_pos, root_orn], dim=-1))
-        self.robot.write_root_velocity_to_sim(torch.cat([root_lin_vel, root_ang_vel], dim=-1))
-
     def step(self, actions: torch.Tensor):
+        self.advance_gait()
         delayed_actions = self.action_buffer.compute(actions)
         self.action = torch.clip(delayed_actions, -self.clip_actions, self.clip_actions).to(self.device)
 
@@ -438,7 +360,6 @@ class T1Env(VecEnv):
         self.reset_buf, self.time_out_buf = self.check_reset()
         reward_buf = self.reward_manager.compute(self.step_dt)
         self.reset_env_ids = self.reset_buf.nonzero(as_tuple=False).flatten()
-        self.extras["terminal_amp_states"] = self.get_amp_obs_for_expert_trans()[self.reset_env_ids]
         self.reset(self.reset_env_ids)
 
         actor_obs, critic_obs = self.compute_observations()
@@ -515,61 +436,6 @@ class T1Env(VecEnv):
         self.extras["observations"] = {"critic": critic_obs}
         return actor_obs, self.extras
 
-    def get_amp_obs_for_expert_trans(self):
-        """Gets amp obs from policy"""
-        left_hand_pos = (
-            self.robot.data.body_state_w[:, self.elbow_body_ids[0], :3]
-            - self.robot.data.root_state_w[:, 0:3]
-            + quat_apply(self.robot.data.body_state_w[:, self.elbow_body_ids[0], 3:7], self.left_arm_local_vec)
-        )
-        right_hand_pos = (
-            self.robot.data.body_state_w[:, self.elbow_body_ids[1], :3]
-            - self.robot.data.root_state_w[:, 0:3]
-            + quat_apply(self.robot.data.body_state_w[:, self.elbow_body_ids[1], 3:7], self.right_arm_local_vec)
-        )
-        left_hand_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), left_hand_pos)
-        right_hand_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), right_hand_pos)
-        left_foot_pos = (
-            self.robot.data.body_state_w[:, self.feet_body_ids[0], :3] - self.robot.data.root_state_w[:, 0:3]
-        )
-        right_foot_pos = (
-            self.robot.data.body_state_w[:, self.feet_body_ids[1], :3] - self.robot.data.root_state_w[:, 0:3]
-        )
-        left_foot_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), left_foot_pos)
-        right_foot_pos = quat_apply(quat_conjugate(self.robot.data.root_state_w[:, 3:7]), right_foot_pos)
-        self.left_leg_dof_pos = self.robot.data.joint_pos[:, self.left_leg_ids]
-        self.right_leg_dof_pos = self.robot.data.joint_pos[:, self.right_leg_ids]
-        self.left_leg_dof_vel = self.robot.data.joint_vel[:, self.left_leg_ids]
-        self.right_leg_dof_vel = self.robot.data.joint_vel[:, self.right_leg_ids]
-        self.waist_dof_pos = self.robot.data.joint_pos[:, self.waist_ids]
-        self.waist_dof_vel = self.robot.data.joint_vel[:, self.waist_ids]
-        self.left_arm_dof_pos = self.robot.data.joint_pos[:, self.left_arm_ids]
-        self.right_arm_dof_pos = self.robot.data.joint_pos[:, self.right_arm_ids]
-        self.left_arm_dof_vel = self.robot.data.joint_vel[:, self.left_arm_ids]
-        self.right_arm_dof_vel = self.robot.data.joint_vel[:, self.right_arm_ids]
-        lin_vel = self.robot.data.root_lin_vel_b
-        ang_vel = self.robot.data.root_ang_vel_b
-        return torch.cat(
-            (
-                self.left_arm_dof_pos,
-                self.right_arm_dof_pos,
-                self.waist_dof_pos,
-                self.left_leg_dof_pos,
-                self.right_leg_dof_pos,
-                left_foot_pos,
-                right_foot_pos,
-                left_hand_pos,
-                right_hand_pos,
-                lin_vel,
-                ang_vel,
-                self.left_arm_dof_vel,
-                self.right_arm_dof_vel,
-                self.waist_dof_vel,
-                self.left_leg_dof_vel,
-                self.right_leg_dof_vel
-            ),
-            dim=-1,
-        )
 
     @staticmethod
     def seed(seed: int = -1) -> int:
@@ -580,4 +446,3 @@ class T1Env(VecEnv):
         except ModuleNotFoundError:
             pass
         return torch_utils.set_seed(seed)
-

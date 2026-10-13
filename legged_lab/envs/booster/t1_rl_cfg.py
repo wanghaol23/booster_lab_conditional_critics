@@ -9,19 +9,14 @@
 # All rights reserved.
 
 
-import glob
-import math
-
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils import configclass
-from isaaclab_rl.rsl_rl import (  # noqa:F401
+from isaaclab_rl.rsl_rl import (
     RslRlOnPolicyRunnerCfg,
     RslRlPpoActorCriticCfg,
     RslRlPpoAlgorithmCfg,
-    RslRlRndCfg,
-    RslRlSymmetryCfg,
 )
 
 import legged_lab.mdp as mdp
@@ -29,8 +24,6 @@ from legged_lab.assets.booster_t1 import T1_CFG
 from legged_lab.envs.base.base_config import (
     ActionDelayCfg,
     BaseSceneCfg,
-    CommandRangesCfg,
-    CommandsCfg,
     DomainRandCfg,
     EventCfg,
     HeightScannerCfg,
@@ -42,12 +35,11 @@ from legged_lab.envs.base.base_config import (
     RobotCfg,
     SimCfg,
 )
-from legged_lab.terrains import GRAVEL_TERRAINS_CFG, ROUGH_TERRAINS_CFG  # noqa:F401
 from legged_lab.mdp.commands_cfg import MultiUniformVelocityCommandCfg
 
 
 @configclass
-class T1RewardCfg:
+class T1RLRewardCfg:
     # survival = RewTerm(func=mdp.survival, weight=0.0)
     track_lin_vel_x_exp = RewTerm(func=mdp.track_filtered_lin_vel_x_yaw_frame_exp, weight=3.0, params={"std": 0.5})
     track_lin_vel_y_exp = RewTerm(func=mdp.track_filtered_lin_vel_y_yaw_frame_exp, weight=3.0, params={"std": 0.5})
@@ -76,6 +68,8 @@ class T1RewardCfg:
         func=mdp.body_orientation_l2, params={"asset_cfg": SceneEntityCfg("robot", body_names="Trunk")}, weight=-2.0
     )
     flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=-1.0)
+    # Extra roll penalty; keep the existing pitch and angular-velocity weights.
+    roll_orientation_l2 = RewTerm(func=mdp.roll_orientation_l2, weight=-10.0)
     termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)
     feet_slide = RewTerm(
         func=mdp.feet_slide,
@@ -106,21 +100,32 @@ class T1RewardCfg:
     )
     dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-20.0)
     feet_y_distance = RewTerm(func=mdp.feet_y_distance, weight=-2.0)
+    feet_roll = RewTerm(func=mdp.feet_roll, weight=-0.1)
+    feet_yaw_diff = RewTerm(func=mdp.feet_yaw_diff, weight=-1.0)
+    feet_yaw_mean = RewTerm(func=mdp.feet_yaw_mean, weight=-1.0)
+
+    feet_swing = RewTerm(func=mdp.feet_swing, weight=3.0, params={"swing_period": 0.2})
+    base_height = RewTerm(func=mdp.base_height, weight=-20.0, params={"target_height": 0.68})
+    # Shoulder pitch follows opposite-leg motion; stabilize other upper-body joints.
+    upper_body_pose = RewTerm(func=mdp.upper_body_pose_without_swing, weight=-1.0)
+    arm_swing = RewTerm(
+        func=mdp.arm_swing, weight=1.5,
+        params={"max_amplitude": 0.35, "hip_gain": 1.0, "position_std": 0.25, "velocity_std": 2.0},
+    )
 
 
 @configclass
-class T1WalkFlatEnvCfg:
-    amp_motion_files = glob.glob("legged_lab/envs/booster/datasets/motion_amp_expert/*")
+class T1RLFlatEnvCfg:
+    gait_frequency_range: tuple[float, float] = (1.0, 2.0)
+    gait_command_threshold: float = 0.05
     device: str = "cuda:0"
     scene: BaseSceneCfg = BaseSceneCfg(
         max_episode_length_s=20.0,
         num_envs=4096,
         env_spacing=2.5,
         robot=T1_CFG,
-        terrain_type="generator",
-        terrain_generator=GRAVEL_TERRAINS_CFG,
-        # terrain_type="plane",
-        # terrain_generator= None,
+        terrain_type="plane",
+        terrain_generator=None,
         max_init_terrain_level=5,
         height_scanner=HeightScannerCfg(
             enable_height_scan=False,
@@ -139,7 +144,7 @@ class T1WalkFlatEnvCfg:
         feet_body_names=[".*_foot_link"],
         terminate_height=0.4,
     )
-    reward = T1RewardCfg()
+    reward = T1RLRewardCfg()
     normalization: NormalizationCfg = NormalizationCfg(
         obs_scales=ObsScalesCfg(
             lin_vel=1.0,
@@ -251,7 +256,7 @@ class T1WalkFlatEnvCfg:
 
 
 @configclass
-class T1WalkAgentCfg(RslRlOnPolicyRunnerCfg):
+class T1RLAgentCfg(RslRlOnPolicyRunnerCfg):
     seed = 42
     device = "cuda:0"
     num_steps_per_env = 24
@@ -266,7 +271,7 @@ class T1WalkAgentCfg(RslRlOnPolicyRunnerCfg):
         activation="elu",
     )
     algorithm = RslRlPpoAlgorithmCfg(
-        class_name="AMPPPO",
+        class_name="PPO",
         value_loss_coef=1.0,
         use_clipped_value_loss=True,
         clip_param=0.2,
@@ -280,27 +285,18 @@ class T1WalkAgentCfg(RslRlOnPolicyRunnerCfg):
         desired_kl=0.01,
         max_grad_norm=1.0,
         normalize_advantage_per_mini_batch=False,
-        symmetry_cfg=None,  # RslRlSymmetryCfg()
-        rnd_cfg=None,  # RslRlRndCfg()
+        symmetry_cfg=None,
+        rnd_cfg=None,
     )
     clip_actions = None
     save_interval = 100
-    runner_class_name = "AmpOnPolicyRunner"
-    experiment_name = "walk"
+    runner_class_name = "OnPolicyRunner"
+    experiment_name = "walk_rl"
     run_name = ""
     logger = "tensorboard"
-    neptune_project = "walk"
-    wandb_project = "walk"
-    swanlab_project = "walk"
+    neptune_project = "walk_rl"
+    wandb_project = "walk_rl"
+    swanlab_project = "walk_rl"
     resume = False
     load_run = ".*"
     load_checkpoint = "model_.*.pt"
-
-    # amp parameter
-    amp_reward_coef = 0.2
-    amp_motion_files = glob.glob("legged_lab/envs/booster/datasets/motion_amp_expert/*")
-    amp_num_preload_transitions = 200000
-    amp_transition_steps = 5
-    amp_task_reward_lerp = 0.7
-    amp_discr_hidden_dims = [1024, 512, 256]
-    min_normalized_std = [0.05] * 21
