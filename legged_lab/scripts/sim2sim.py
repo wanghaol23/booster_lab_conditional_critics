@@ -4,6 +4,7 @@ import glob
 import time
 import select
 import argparse
+from pathlib import Path
 import numpy as np
 import torch
 import mujoco
@@ -40,6 +41,14 @@ def get_robot_preset(robot_type):
             "num_action": 20,
             "num_obs_per_step": 69,
             "actor_obs_history_length": 10,
+            "joint_vel_scale": 0.1,
+            # Training (Isaac) order, mapped to XML actuators by configure_robot().
+            "effort_limit_sim": [14, 14, 30, 30, 14, 14, 20, 20, 14, 14, 20, 20, 14, 14, 40, 40, 20, 20, 15, 15],
+            "armature": [
+                0.02, 0.02, 0.0478125, 0.0478125, 0.02, 0.02, 0.0339552, 0.0339552,
+                0.02, 0.02, 0.0282528, 0.0282528, 0.02, 0.02, 0.0478125, 0.0478125,
+                0.0282528, 0.0282528, 0.0282528, 0.0282528,
+            ],
             "init_pos": [0.0, 0.0, 0.6],
             "init_rot": [1.0, 0.0, 0.0, 0.0],  # w, x, y, z
             "default_joint_angles": {
@@ -192,6 +201,63 @@ def get_robot_preset(robot_type):
     return presets.get(robot_type.lower(), None)
 
 
+def configure_robot(mj_model, robot_preset):
+    """Apply the existing preset, including K1's training torque limits and armature."""
+    if mj_model.nu != robot_preset["num_action"]:
+        raise ValueError(f"Model has {mj_model.nu} actuators; expected {robot_preset['num_action']}")
+    default_dof_pos = np.zeros(mj_model.nu, dtype=np.float32)
+    dof_stiffness = np.zeros(mj_model.nu, dtype=np.float32)
+    dof_damping = np.zeros(mj_model.nu, dtype=np.float32)
+
+    for i in range(mj_model.nu):
+        # Set default joint positions
+        found = False
+        actuator_name = mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_ACTUATOR, i)
+        for name in robot_preset["default_joint_angles"].keys():
+            if name in actuator_name:
+                default_dof_pos[i] = robot_preset["default_joint_angles"][name]
+                found = True
+                break
+        if not found:
+            default_dof_pos[i] = robot_preset["default_joint_angles"]["default"]
+
+        # Set stiffness and damping
+        found = False
+        for name in robot_preset["stiffness"].keys():
+            if name in actuator_name:
+                dof_stiffness[i] = robot_preset["stiffness"][name]
+                dof_damping[i] = robot_preset["damping"][name]
+                found = True
+                break
+        if not found:
+            raise ValueError(f"PD gain of joint {actuator_name} were not defined")
+
+    if "armature" in robot_preset:
+        order = robot_preset["isaac_to_mujoco_idx"]
+        joints = mj_model.actuator_trnid[:, 0]
+        mj_model.dof_armature[mj_model.jnt_dofadr[joints]] = np.asarray(robot_preset["armature"])[order]
+        limits = np.asarray(robot_preset["effort_limit_sim"])[order]
+        mj_model.actuator_ctrlrange[:] = np.stack((-limits, limits), axis=-1)
+        mj_model.actuator_ctrllimited[:] = True
+        mj_model.actuator_forcerange[:] = np.stack((-limits, limits), axis=-1)
+        mj_model.actuator_forcelimited[:] = True
+    return default_dof_pos, dof_stiffness, dof_damping
+
+
+def make_actor_observation(robot_preset, dof_pos, dof_vel, default_dof_pos, base_ang_vel, gravity, command, actions):
+    """Use the training actor layout; AMP feature velocities remain unscaled elsewhere."""
+    n = robot_preset["num_action"]
+    order = robot_preset["mujoco_to_isaac_idx"][:n]
+    obs = np.zeros(robot_preset["num_obs_per_step"], dtype=np.float32)
+    obs[:3] = base_ang_vel
+    obs[3:6] = gravity
+    obs[6:9] = command
+    obs[9:9 + n] = (dof_pos - default_dof_pos)[order]
+    obs[9 + n:9 + 2 * n] = dof_vel[order] * robot_preset.get("joint_vel_scale", 1.0)
+    obs[9 + 2 * n:9 + 3 * n] = actions
+    return obs
+
+
 def main():
     parser = argparse.ArgumentParser(description="Sim2Sim simulation with support for different robots.")
     parser.add_argument(
@@ -286,7 +352,7 @@ def main():
                 f"Could not auto-detect policy path. Please specify --policy_path or ensure model exists at logs/*{args.robot_type}*/**/exported/exported_policy*.pt"
             )
 
-    model_path = args.model_path if args.model_path is not None else robot_preset["model_path"]
+    model_path = args.model_path if args.model_path is not None else str(Path(__file__).resolve().parents[2] / robot_preset["model_path"])
     num_action = args.num_action if args.num_action is not None else robot_preset["num_action"]
     num_obs_per_step = args.num_obs_per_step if args.num_obs_per_step is not None else robot_preset["num_obs_per_step"]
     action_scale = args.action_scale if args.action_scale is not None else 0.25
@@ -301,39 +367,21 @@ def main():
     # Load policy
     policy = torch.jit.load(policy_path, map_location="cpu")
 
+    try:
+        output = policy(torch.zeros(1, num_obs_per_step * robot_preset["actor_obs_history_length"]))
+        if tuple(output.shape) != (1, num_action):
+            raise ValueError(f"Policy returned {tuple(output.shape)}, expected (1, {num_action})")
+    except RuntimeError as exc:
+        raise ValueError(f"Policy must accept {num_obs_per_step * robot_preset['actor_obs_history_length']} actor inputs and return {num_action} actions") from exc
+    robot_preset = dict(robot_preset, num_action=num_action, num_obs_per_step=num_obs_per_step)
+
     # Load MuJoCo model
     mj_model = mujoco.MjModel.from_xml_path(model_path)
     mj_model.opt.timestep = args.dt
     mj_data = mujoco.MjData(mj_model)
     mujoco.mj_resetData(mj_model, mj_data)
 
-    # Setup default joint positions, stiffness, and damping
-    default_dof_pos = np.zeros(mj_model.nu, dtype=np.float32)
-    dof_stiffness = np.zeros(mj_model.nu, dtype=np.float32)
-    dof_damping = np.zeros(mj_model.nu, dtype=np.float32)
-
-    for i in range(mj_model.nu):
-        # Set default joint positions
-        found = False
-        actuator_name = mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_ACTUATOR, i)
-        for name in robot_preset["default_joint_angles"].keys():
-            if name in actuator_name:
-                default_dof_pos[i] = robot_preset["default_joint_angles"][name]
-                found = True
-                break
-        if not found:
-            default_dof_pos[i] = robot_preset["default_joint_angles"]["default"]
-
-        # Set stiffness and damping
-        found = False
-        for name in robot_preset["stiffness"].keys():
-            if name in actuator_name:
-                dof_stiffness[i] = robot_preset["stiffness"][name]
-                dof_damping[i] = robot_preset["damping"][name]
-                found = True
-                break
-        if not found:
-            raise ValueError(f"PD gain of joint {actuator_name} were not defined")
+    default_dof_pos, dof_stiffness, dof_damping = configure_robot(mj_model, robot_preset)
 
     # Set initial state
     mj_data.qpos = np.concatenate(
@@ -363,7 +411,7 @@ def main():
     with mujoco.viewer.launch_passive(mj_model, mj_data) as viewer:
         viewer.cam.elevation = -20
         print(f"Set command (x, y, yaw): ", end="")
-        while viewer.is_running():
+        while viewer.is_running() and it * args.dt < args.sim_duration:
             time_start = time.time()
 
             # Handle command input
@@ -391,24 +439,10 @@ def main():
 
             # Compute observations and actions at decimation rate
             if it % args.decimation == 0:
-                obs = np.zeros(num_obs_per_step, dtype=np.float32)
-                obs[0:3] = base_ang_vel
-                obs[3:6] = projected_gravity
-                obs[6] = lin_vel_x
-                obs[7] = lin_vel_y
-                obs[8] = ang_vel_yaw
-
-                # Map joint positions and velocities
-                # Structure: obs[9:9+num_actions] = joint_pos, obs[9+num_actions:9+2*num_actions] = joint_vel, obs[9+2*num_actions:9+3*num_actions] = actions
-                if len(mujoco_to_isaac_idx) >= num_action:
-                    obs[9 : 9 + num_action] = (dof_pos - default_dof_pos)[mujoco_to_isaac_idx[:num_action]]
-                    obs[9 + num_action : 9 + 2 * num_action] = dof_vel[mujoco_to_isaac_idx[:num_action]]
-                    obs[9 + 2 * num_action : 9 + 3 * num_action] = actions
-                else:
-                    # Fallback when mapping is shorter than num_action
-                    obs[9 : 9 + len(mujoco_to_isaac_idx)] = dof_pos - default_dof_pos[mujoco_to_isaac_idx]
-                    obs[9 + len(mujoco_to_isaac_idx) : 9 + 2 * len(mujoco_to_isaac_idx)] = dof_vel[mujoco_to_isaac_idx]
-                    obs[9 + 2 * len(mujoco_to_isaac_idx) : 9 + 2 * len(mujoco_to_isaac_idx) + num_action] = actions[:num_action]
+                obs = make_actor_observation(
+                    robot_preset, dof_pos, dof_vel, default_dof_pos, base_ang_vel,
+                    projected_gravity, [lin_vel_x, lin_vel_y, ang_vel_yaw], actions,
+                )
 
                 # Update observation history
                 obs_history = np.roll(obs_history, shift=-num_obs_per_step)

@@ -12,7 +12,7 @@
 
 Course repository for **交叉项目训练-仿人机器人** (Interdisciplinary Research and Practice - Humanoid Robot), based on Booster Lab.
 
-Booster Lab is an RL-based locomotion control framework for Booster T1 humanoid robots. Policies are trained in Isaac Lab and evaluated in MuJoCo through Sim2Sim transfer.
+Booster Lab is an RL-based locomotion control framework for Booster T1 and K1 humanoid robots. Policies are trained in Isaac Lab and evaluated in MuJoCo through Sim2Sim transfer.
 
 The workflow progresses from reinforcement learning with explicit task rewards to learning with adversarial motion priors (AMP):
 
@@ -20,8 +20,9 @@ The workflow progresses from reinforcement learning with explicit task rewards t
 | --- | --- | --- | --- | --- |
 | 1. Basic RL | `t1_walk_rl` | `t1_rl_env.py` (`T1RLEnv`) | `t1_rl_cfg.py` | Not required |
 | 2. AMP | `t1_walk_amp` | `t1_amp_env.py` (`T1AMPEnv`) | `t1_amp_cfg.py` | Required |
+| K1 AMP example | `k1_walk_amp` | `k1_amp_env.py` (`K1AMPEnv`) | `k1_amp_cfg.py` | Included |
 
-Both environment and configuration files are in `legged_lab/envs/booster/`. Start with **Basic RL** to understand observations, actions, rewards, resets, and PPO training. Continue with **AMP** to add a discriminator that compares policy motion with expert motion and provides an additional learning signal. The AMP task trains a separate policy; it does not require a Basic RL checkpoint.
+Environment and configuration files are in `legged_lab/envs/booster/`. Start with **Basic RL** to understand observations, actions, rewards, resets, and PPO training. Continue with **AMP** to add a discriminator that compares policy motion with expert motion and provides an additional learning signal. The AMP task trains a separate policy; it does not require a Basic RL checkpoint.
 
 A *policy* maps robot observations to actions. A *checkpoint* stores training state; an *exported policy* is the inference model used for Sim2Sim. Sim2Sim checks the learned controller in a different physics simulator before considering hardware deployment.
 
@@ -35,7 +36,10 @@ A *policy* maps robot observations to actions. A *checkpoint* stores training st
 | `legged_lab/envs/booster/t1_amp_cfg.py` | AMP rewards, expert data paths, and training settings |
 | `legged_lab/mdp/rewards.py` | Reward implementations shared by the tasks |
 | `legged_lab/scripts/` | Training, playback, export, and Sim2Sim entry points |
-| `legged_lab/assets/booster_t1/` | Robot models and physical parameters |
+| `legged_lab/assets/booster_t1/` | T1 robot models and physical parameters |
+| `legged_lab/assets/booster_k1/` | Migrated 20-joint K1 models and physical parameters |
+| `legged_lab/envs/booster/k1_amp_env.py` | K1 AMP environment, observations and reference initialization |
+| `legged_lab/envs/booster/k1_amp_cfg.py` | K1 rewards, expert data and training configuration |
 | `rsl_rl/` | PPO, AMP, policy networks, and training runners |
 | `tests/` | CPU checks for Basic RL and Sim2Sim consistency |
 
@@ -144,7 +148,7 @@ AMP adds reference motion to the training workflow. Place the expert motion file
 legged_lab/envs/booster/datasets/motion_amp_expert/
 ```
 
-This directory is excluded from Git. Obtain the course dataset separately before running `t1_walk_amp`; cloning the repository does not download it. Both the environment and agent data paths are configured in `t1_amp_cfg.py`.
+Existing tracked T1 clips are included; additional local files in this directory are ignored by Git. Confirm the required clips are present before running `t1_walk_amp`. Both the environment and agent data paths are configured in `t1_amp_cfg.py`.
 
 The expert data format follows [AMP_for_hardware](https://github.com/escontra/AMP_for_hardware). Joint order must match the robot model. Frames contain root position and orientation, joint positions, relative end-effector positions, linear and angular velocities, joint velocities, and relative end-effector velocities.
 
@@ -170,6 +174,44 @@ python legged_lab/scripts/sim2sim.py --robot_type t1 --policy_path logs/walk/YOU
 
 Use `sim2sim_rl.py` for Basic RL and `sim2sim.py` for AMP. The exported policies are not interchangeable. The training task formerly named `t1_walk` is now `t1_walk_amp`.
 
+## K1 AMP example
+
+The K1 example reuses the 20-joint serial robot, AMP environment and all 47 expert clips from `booster_robotics/booster_lab` branch `sandbox/zyf/k1` at `2e95cef5`. The assets and approximately 17.1 MiB of motion data are included in this repository. No T1 checkpoint or additional K1 data download is required. See [migration notes](docs/k1-amp-migration.md) for provenance and compatibility changes.
+
+From the repository root, first check the training pipeline on a Linux NVIDIA machine with Isaac Lab installed:
+
+```bash
+python legged_lab/scripts/train.py --task=k1_walk_amp --headless --logger=tensorboard --num_envs=64 --max_iterations=10
+```
+
+For a full training run, use `--num_envs=4096` if GPU memory permits and remove `--max_iterations=10`. The source settings use 100,000 iterations; ten iterations only check execution. Logs and checkpoints are written to `logs/k1_walk_amp/<run>/`.
+
+After training, replace `YOUR_K1_RUN_DIRECTORY` with that run's directory name:
+
+```bash
+python legged_lab/scripts/play.py --task=k1_walk_amp --num_envs=1 --load_run YOUR_K1_RUN_DIRECTORY
+python legged_lab/scripts/save_model.py --load_run logs/k1_walk_amp/YOUR_K1_RUN_DIRECTORY --robot_type k1
+python legged_lab/scripts/sim2sim.py --robot_type k1 --policy_path logs/k1_walk_amp/YOUR_K1_RUN_DIRECTORY/exported/exported_policy_k1.pt
+```
+
+Use `mjpython` instead of `python` for the interactive MuJoCo viewer on macOS. Enter a velocity command such as `0.5 0 0` in the terminal.
+
+To inspect a supplied expert clip directly:
+
+```bash
+python legged_lab/scripts/dataset/visualize_data.py --robot k1 --path legged_lab/envs/booster/datasets/k1_motion_amp/Stand-04.txt
+```
+
+K1 AMP uses 20 actions and 690 actor inputs (69 values × 10 history frames), at 50 Hz control and 200 Hz physics. Its actor joint velocities are scaled by 0.1; the 58-dimensional AMP discriminator features retain physical joint velocities. The source K1 expert frame stores left/right hands before left/right feet. These layouts differ from T1 and must stay aligned when changing data or deployment parameters.
+
+CPU checks, including a synthetic checkpoint export and headless MuJoCo stepping, require NumPy, PyTorch and MuJoCo:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+These checks validate interfaces and model loading; they do not establish training convergence or walking quality.
+
 ## Code formatting
 
 We have a pre-commit template to automatically format your code.
@@ -189,7 +231,7 @@ pre-commit run --all-files
 
 ### Missing AMP data
 
-Use `t1_walk_rl` for the first stage. For `t1_walk_amp`, confirm that expert files exist in `legged_lab/envs/booster/datasets/motion_amp_expert/` and launch from the repository root.
+Use `t1_walk_rl` for the first stage. For `t1_walk_amp`, confirm that expert files exist in `legged_lab/envs/booster/datasets/motion_amp_expert/`. K1 clips are included under `legged_lab/envs/booster/datasets/k1_motion_amp/`. Launch training from the repository root.
 
 ### No checkpoint found
 

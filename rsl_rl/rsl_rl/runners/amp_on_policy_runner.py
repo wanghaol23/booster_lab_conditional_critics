@@ -107,6 +107,8 @@ class AmpOnPolicyRunner:
             num_preload_transitions=train_cfg["amp_num_preload_transitions"],
             preload_transition_steps=train_cfg["amp_transition_steps"],
             motion_files=train_cfg["amp_motion_files"],
+            joint_size=self.env.num_actions,
+            target_end_size=12,
         )
         amp_normalizer = Normalizer(amp_data.observation_dim * train_cfg["amp_transition_steps"])
         discriminator = WassersteinDiscriminator(

@@ -14,8 +14,9 @@ MUJOCO_LOG.TXT
 wandb/
 Exported_policy/
 
-# AMP dataset - don't track bulky motion files
-legged_lab/envs/booster/datasets/
+# Keep the migrated K1 reference set; other local AMP datasets stay ignored.
+legged_lab/envs/booster/datasets/*
+!legged_lab/envs/booster/datasets/k1_motion_amp/
 
 # Shell scripts
 run_bash.sh

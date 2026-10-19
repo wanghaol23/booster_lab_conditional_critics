@@ -15,6 +15,8 @@ from legged_lab.envs.booster.t1_rl_env import T1RLEnv
 from legged_lab.envs.booster.t1_rl_cfg import T1RLAgentCfg, T1RLFlatEnvCfg
 from legged_lab.envs.booster.t1_amp_env import T1AMPEnv
 from legged_lab.envs.booster.t1_amp_cfg import T1AMPAgentCfg, T1AMPFlatEnvCfg
+from legged_lab.envs.booster.k1_amp_env import K1AMPEnv
+from legged_lab.envs.booster.k1_amp_cfg import K1AMPAgentCfg, K1AMPFlatEnvCfg
 from legged_lab.utils.task_registry import task_registry
 
 # Stage 1: PPO with task rewards, without expert motion data.
@@ -22,3 +24,6 @@ task_registry.register("t1_walk_rl", T1RLEnv, T1RLFlatEnvCfg(), T1RLAgentCfg())
 
 # Stage 2: PPO with adversarial motion priors (AMP).
 task_registry.register("t1_walk_amp", T1AMPEnv, T1AMPFlatEnvCfg(), T1AMPAgentCfg())
+
+# K1: the existing 20-joint AMP walking example.
+task_registry.register("k1_walk_amp", K1AMPEnv, K1AMPFlatEnvCfg(), K1AMPAgentCfg())

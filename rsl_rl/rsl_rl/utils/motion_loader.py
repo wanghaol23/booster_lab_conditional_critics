@@ -50,11 +50,47 @@ class AMPLoader:
             num_preload_transitions=1000000,
             preload_transition_steps=2,
             motion_files=glob.glob('datasets/motion_amp_expert/*'),
+            joint_size=21,
+            target_end_size=12,
             ):
         """Expert dataset provides AMP observations from Dog mocap dataset.
 
         time_between_frames: Amount of time in seconds between transition.
         """
+        if not motion_files:
+            raise ValueError("No AMP motion files found; check the task's amp_motion_files path.")
+        if joint_size is not None:
+            AMPLoader.JOINT_POS_SIZE = joint_size
+            AMPLoader.JOINT_VEL_SIZE = joint_size
+        if target_end_size is not None:
+            AMPLoader.TAR_TOE_POS_LOCAL_SIZE = target_end_size
+            AMPLoader.TAR_TOE_VEL_LOCAL_SIZE = target_end_size
+
+        if joint_size is not None or target_end_size is not None:
+            AMPLoader.ROOT_POS_START_IDX = 0
+            AMPLoader.ROOT_POS_END_IDX = AMPLoader.ROOT_POS_START_IDX + AMPLoader.POS_SIZE
+
+            AMPLoader.ROOT_ROT_START_IDX = AMPLoader.ROOT_POS_END_IDX
+            AMPLoader.ROOT_ROT_END_IDX = AMPLoader.ROOT_ROT_START_IDX + AMPLoader.ROT_SIZE
+
+            AMPLoader.JOINT_POSE_START_IDX = AMPLoader.ROOT_ROT_END_IDX
+            AMPLoader.JOINT_POSE_END_IDX = AMPLoader.JOINT_POSE_START_IDX + AMPLoader.JOINT_POS_SIZE
+
+            AMPLoader.TAR_TOE_POS_LOCAL_START_IDX = AMPLoader.JOINT_POSE_END_IDX
+            AMPLoader.TAR_TOE_POS_LOCAL_END_IDX = AMPLoader.TAR_TOE_POS_LOCAL_START_IDX + AMPLoader.TAR_TOE_POS_LOCAL_SIZE
+
+            AMPLoader.LINEAR_VEL_START_IDX = AMPLoader.TAR_TOE_POS_LOCAL_END_IDX
+            AMPLoader.LINEAR_VEL_END_IDX = AMPLoader.LINEAR_VEL_START_IDX + AMPLoader.LINEAR_VEL_SIZE
+
+            AMPLoader.ANGULAR_VEL_START_IDX = AMPLoader.LINEAR_VEL_END_IDX
+            AMPLoader.ANGULAR_VEL_END_IDX = AMPLoader.ANGULAR_VEL_START_IDX + AMPLoader.ANGULAR_VEL_SIZE
+
+            AMPLoader.JOINT_VEL_START_IDX = AMPLoader.ANGULAR_VEL_END_IDX
+            AMPLoader.JOINT_VEL_END_IDX = AMPLoader.JOINT_VEL_START_IDX + AMPLoader.JOINT_VEL_SIZE
+
+            AMPLoader.TAR_TOE_VEL_LOCAL_START_IDX = AMPLoader.JOINT_VEL_END_IDX
+            AMPLoader.TAR_TOE_VEL_LOCAL_END_IDX = AMPLoader.TAR_TOE_VEL_LOCAL_START_IDX + AMPLoader.TAR_TOE_VEL_LOCAL_SIZE
+
         self.device = device
         self.time_between_frames = time_between_frames
         self.preload_transition_steps = preload_transition_steps
@@ -74,6 +110,14 @@ class AMPLoader:
             with open(motion_file, "r") as f:
                 motion_json = json.load(f)
                 motion_data = np.array(motion_json["Frames"])
+
+                expected_widths = (AMPLoader.JOINT_VEL_END_IDX, AMPLoader.TAR_TOE_VEL_LOCAL_END_IDX)
+                if motion_data.ndim != 2 or motion_data.shape[1] not in expected_widths:
+                    raise ValueError(f"{motion_file}: expected {expected_widths} frame columns for {joint_size} joints")
+                if len(motion_data) < 2 or not np.isfinite(motion_data).all():
+                    raise ValueError(f"{motion_file}: need at least two finite motion frames")
+                if float(motion_json["FrameDuration"]) <= 0 or float(motion_json["MotionWeight"]) <= 0:
+                    raise ValueError(f"{motion_file}: FrameDuration and MotionWeight must be positive")
 
                 # Normalize and standardize quaternions.
                 for f_i in range(motion_data.shape[0]):
