@@ -25,4 +25,4 @@ for path in sorted(repo.rglob('*')):
 p = repo / 'legged_lab/scripts/train.py'
 s = p.read_text().replace('"/Workspace/zhangyufeng/booster_lab/logs"', '"/root/shared-nvme/k1-course-20261102/logs"')
 p.write_text(s)
-subprocess.run(['git', '-C', str(repo), 'diff', '--binary', '--output=' + str(evidence / 'launch_compatibility.patch')], check=True)
+subprocess.run(['git', '-C', str(repo), 'diff', '--binary', '--unified=0', '--output=' + str(evidence / 'launch_compatibility.patch')], check=True)

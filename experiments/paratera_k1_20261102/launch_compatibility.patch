@@ -2,12 +2,6 @@ diff --git a/legged_lab/scripts/train.py b/legged_lab/scripts/train.py
 index 2aa6b9d..fd4a4cb 100644
 --- a/legged_lab/scripts/train.py
 +++ b/legged_lab/scripts/train.py
-@@ -75,7 +75,7 @@ def train():
-         agent_cfg.seed = seed
- 
-     env = env_class(env_cfg, args_cli.headless)
+@@ -78 +78 @@ def train():
 -    log_root_path = os.path.join("/Workspace/zhangyufeng/booster_lab/logs", agent_cfg.experiment_name)
 +    log_root_path = os.path.join("/root/shared-nvme/k1-course-20261102/logs", agent_cfg.experiment_name)
-     log_root_path = os.path.abspath(log_root_path)
-     print(f"[INFO] Logging experiment in directory: {log_root_path}")
- 
