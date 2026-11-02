@@ -2,6 +2,8 @@
 
 Scope: add `k1_walk_amp` to the course repository. Existing T1 tasks remain available. This change adds no K1 Basic RL task.
 
+This is an interface-tested migration, not a training-verified course baseline. The [course baseline review](k1-amp-course-baseline.md) records the recommended next reference version, reward structure and training evidence still needed before a reproducibility release.
+
 ## Source
 
 The K1 environment, configuration, models, mesh and 47 motion clips come from the local `booster_lab` reference `origin/sandbox/zyf/k1`, commit:

@@ -1,0 +1,215 @@
+{
+  "status": "source_audited_not_training_verified",
+  "source_commit": "109ae12cb41b951acf6512c7616a9e675e7a03ff",
+  "files": {
+    "legged_lab/assets/booster_k1/booster.py": "8a8fc04d9104f62a61110848c545139ee952a9b2",
+    "legged_lab/assets/booster_k1/K1_serial.urdf": "b34d91b9d40073124a3e4ec72187f154c5a194f4",
+    "legged_lab/assets/booster_k1/K1_serial.xml": "299099363e915f2d379882d4b113369876067753",
+    "legged_lab/envs/booster/k1_walk_env.py": "1da50abcc776bcde5b10a335286029e40d602f6f",
+    "legged_lab/envs/booster/k1_walk_cfg.py": "a373bb141b437b32107f7f167c0dff3d99118d2e",
+    "legged_lab/mdp/rewards.py": "8db98397776bb533a634a77a5c55894f276a8713",
+    "rsl_rl/rsl_rl/runners/amp_on_policy_runner.py": "74b918fe61bd9cb68fba72e42de5b7023a719a85",
+    "rsl_rl/rsl_rl/algorithms/amp_ppo.py": "ff5e0dfdb13a136fdf63578e23325fee130607c1",
+    "rsl_rl/rsl_rl/modules/discriminator.py": "f151540e6c6a50e8483c595cfa4b6bd97ff0e178",
+    "rsl_rl/rsl_rl/utils/motion_loader.py": "3cdd0a8ed7df3f57d92171ed9b68a0af4581a131"
+  },
+  "reward_terms": [
+    {
+      "name": "track_lin_vel_x_exp",
+      "function": "mdp.track_filtered_lin_vel_x_yaw_frame_exp",
+      "weight": 5.0,
+      "params_expression": "{'std': 0.4}"
+    },
+    {
+      "name": "track_lin_vel_y_exp",
+      "function": "mdp.track_filtered_lin_vel_y_yaw_frame_exp",
+      "weight": 4.0,
+      "params_expression": "{'std': 0.25}"
+    },
+    {
+      "name": "track_ang_vel_z_exp",
+      "function": "mdp.track_filtered_ang_vel_z_world_exp",
+      "weight": 3.0,
+      "params_expression": "{'std': 0.25}"
+    },
+    {
+      "name": "penalty_lin_vel_diff",
+      "function": "mdp.penalty_lin_vel_diff",
+      "weight": -0.5,
+      "params_expression": "{'threshold': 0.25}"
+    },
+    {
+      "name": "lin_vel_z_l2",
+      "function": "mdp.lin_vel_z_l2",
+      "weight": -1.0,
+      "params_expression": "{}"
+    },
+    {
+      "name": "ang_vel_xy_l2",
+      "function": "mdp.ang_vel_xy_l2",
+      "weight": -0.05,
+      "params_expression": "{}"
+    },
+    {
+      "name": "energy",
+      "function": "mdp.energy",
+      "weight": -0.001,
+      "params_expression": "{}"
+    },
+    {
+      "name": "dof_vel_l2",
+      "function": "mdp.joint_vel_l2",
+      "weight": -0.0005,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot', joint_names=['.*'])}"
+    },
+    {
+      "name": "dof_acc_l2",
+      "function": "mdp.joint_acc_l2",
+      "weight": -1e-06,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot', joint_names=['.*'])}"
+    },
+    {
+      "name": "action_rate_l2",
+      "function": "mdp.action_rate_l2",
+      "weight": -0.1,
+      "params_expression": "{}"
+    },
+    {
+      "name": "undesired_contacts",
+      "function": "mdp.undesired_contacts",
+      "weight": -2.0,
+      "params_expression": "{'sensor_cfg': SceneEntityCfg('contact_sensor', body_names=['Trunk', '.*Arm.*', '.*_hand_link', '.*Hip.*', '.*Shank.*']), 'threshold': 1.0}"
+    },
+    {
+      "name": "body_orientation_l2",
+      "function": "mdp.body_orientation_l2",
+      "weight": -2.0,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot', body_names='Trunk')}"
+    },
+    {
+      "name": "flat_orientation_l2",
+      "function": "mdp.flat_orientation_l2",
+      "weight": -1.0,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot')}"
+    },
+    {
+      "name": "termination_penalty",
+      "function": "mdp.is_terminated",
+      "weight": -200.0,
+      "params_expression": "{}"
+    },
+    {
+      "name": "feet_slide",
+      "function": "mdp.feet_slide",
+      "weight": -0.2,
+      "params_expression": "{'sensor_cfg': SceneEntityCfg('contact_sensor', body_names='.*_foot_link'), 'asset_cfg': SceneEntityCfg('robot', body_names='.*_foot_link')}"
+    },
+    {
+      "name": "feet_force",
+      "function": "mdp.body_force",
+      "weight": -0.0025,
+      "params_expression": "{'sensor_cfg': SceneEntityCfg('contact_sensor', body_names='.*_foot_link'), 'threshold': 500, 'max_reward': 400}"
+    },
+    {
+      "name": "feet_too_near",
+      "function": "mdp.feet_too_near_humanoid",
+      "weight": -2.0,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot', body_names=['.*_foot_link']), 'threshold': 0.16}"
+    },
+    {
+      "name": "feet_stumble",
+      "function": "mdp.feet_stumble",
+      "weight": -2.0,
+      "params_expression": "{'sensor_cfg': SceneEntityCfg('contact_sensor', body_names=['.*_foot_link'])}"
+    },
+    {
+      "name": "dof_vel_limit",
+      "function": "mdp.joint_vel_limits",
+      "weight": -0.25,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot', joint_names=['.*'])}"
+    },
+    {
+      "name": "dof_pos_limits",
+      "function": "mdp.joint_pos_limits",
+      "weight": -2.0,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot', joint_names=['.*'])}"
+    },
+    {
+      "name": "feet_y_distance",
+      "function": "mdp.feet_y_distance",
+      "weight": -2.0,
+      "params_expression": "{}"
+    },
+    {
+      "name": "feet_roll_l2",
+      "function": "mdp.feet_roll_l2",
+      "weight": -5.0,
+      "params_expression": "{'asset_cfg': SceneEntityCfg('robot', body_names='.*_foot_link')}"
+    }
+  ],
+  "motions": [
+    {
+      "path": "legged_lab/envs/booster/datasets/k1_motion_amp/PB_KS_2-2-01.txt",
+      "git_blob": "5c469b2b84d1cd76bcf2264c971bc1d5dd00b9d3",
+      "bytes": 148736,
+      "frames": 202,
+      "frame_width": 77,
+      "frame_duration": 0.02,
+      "motion_weight": 1.0
+    },
+    {
+      "path": "legged_lab/envs/booster/datasets/k1_motion_amp/PB_KS_2.1_BD_002_1010_1530_run.txt",
+      "git_blob": "583a1a439fa327939191490fbf5be49d394dca81",
+      "bytes": 382406,
+      "frames": 520,
+      "frame_width": 77,
+      "frame_duration": 0.008333333333333333,
+      "motion_weight": 1.0
+    },
+    {
+      "path": "legged_lab/envs/booster/datasets/k1_motion_amp/Stand-04.txt",
+      "git_blob": "c7d238879902e40140e0f81635be12eb5dd8790d",
+      "bytes": 78709,
+      "frames": 107,
+      "frame_width": 77,
+      "frame_duration": 0.02,
+      "motion_weight": 5.0
+    },
+    {
+      "path": "legged_lab/envs/booster/datasets/k1_motion_amp/YDZQ_TB_002-02.txt",
+      "git_blob": "fb264e97f66e18a613ff8e58e817bacdf60ce69c",
+      "bytes": 913220,
+      "frames": 1245,
+      "frame_width": 77,
+      "frame_duration": 0.02,
+      "motion_weight": 2.0
+    },
+    {
+      "path": "legged_lab/envs/booster/datasets/k1_motion_amp/YDZQ_TB_002_3240_3870_step_in_place.txt",
+      "git_blob": "865e6e304ca3b51120ff64097e34c33666dedf47",
+      "bytes": 463703,
+      "frames": 630,
+      "frame_width": 77,
+      "frame_duration": 0.008333333333333333,
+      "motion_weight": 4.0
+    },
+    {
+      "path": "legged_lab/envs/booster/datasets/k1_motion_amp/ZL_8Z_001-01.txt",
+      "git_blob": "8a68cca3ee39096b30e726eb5f66ed585e6cef16",
+      "bytes": 1882299,
+      "frames": 2559,
+      "frame_width": 77,
+      "frame_duration": 0.02,
+      "motion_weight": 1.0
+    },
+    {
+      "path": "legged_lab/envs/booster/datasets/k1_motion_amp/ZL_MS_001-01.txt",
+      "git_blob": "132ed96fdeae00277aca34b6eea654fe5527a0f0",
+      "bytes": 286306,
+      "frames": 389,
+      "frame_width": 77,
+      "frame_duration": 0.02,
+      "motion_weight": 1.0
+    }
+  ]
+}
