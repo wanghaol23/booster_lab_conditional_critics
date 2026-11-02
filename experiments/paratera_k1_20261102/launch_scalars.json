@@ -1,0 +1,107 @@
+{
+  "run": "/root/shared-nvme/k1-course-20261102/logs/walk/2026-11-02_23-31-58_course_k1_reference_seed42",
+  "scalars": {
+    "Loss/value_function": {
+      "count": 13,
+      "last_step": 12,
+      "last": 0.5055696368217468,
+      "tail10_mean": 0.9212458968162537
+    },
+    "Loss/surrogate": {
+      "count": 13,
+      "last_step": 12,
+      "last": -0.0095988092944026,
+      "tail10_mean": -0.009597186534665524
+    },
+    "Loss/entropy": {
+      "count": 13,
+      "last_step": 12,
+      "last": 28.28567123413086,
+      "tail10_mean": 28.368234062194823
+    },
+    "Loss/amp": {
+      "count": 13,
+      "last_step": 12,
+      "last": -1.8535144329071045,
+      "tail10_mean": -1.7816496253013612
+    },
+    "Loss/amp_grad_pen": {
+      "count": 13,
+      "last_step": 12,
+      "last": 0.017480531707406044,
+      "tail10_mean": 0.07193320281803608
+    },
+    "Loss/amp_policy_pred": {
+      "count": 13,
+      "last_step": 12,
+      "last": -5.784229755401611,
+      "tail10_mean": -5.119033718109131
+    },
+    "Loss/amp_expert_pred": {
+      "count": 13,
+      "last_step": 12,
+      "last": 4.961610794067383,
+      "tail10_mean": 4.502384805679322
+    },
+    "Loss/learning_rate": {
+      "count": 13,
+      "last_step": 12,
+      "last": 0.0008649755618534982,
+      "tail10_mean": 0.0005182058292120928
+    },
+    "Perf/total_fps": {
+      "count": 13,
+      "last_step": 12,
+      "last": 27272.0,
+      "tail10_mean": 27220.2
+    },
+    "Perf/collection time": {
+      "count": 13,
+      "last_step": 12,
+      "last": 3.184539794921875,
+      "tail10_mean": 3.1931267738342286
+    },
+    "Perf/learning_time": {
+      "count": 13,
+      "last_step": 12,
+      "last": 0.419968843460083,
+      "tail10_mean": 0.4190870761871338
+    },
+    "Train/mean_reward": {
+      "count": 13,
+      "last_step": 12,
+      "last": -3.8874032497406006,
+      "tail10_mean": -3.978265905380249
+    },
+    "Train/mean_amp_reward": {
+      "count": 13,
+      "last_step": 12,
+      "last": 1.265699863433838,
+      "tail10_mean": 1.7528543949127198
+    },
+    "Train/mean_task_reward": {
+      "count": 13,
+      "last_step": 12,
+      "last": -6.095876216888428,
+      "tail10_mean": -6.4344604969024655
+    },
+    "Train/mean_episode_length": {
+      "count": 13,
+      "last_step": 12,
+      "last": 40.79999923706055,
+      "tail10_mean": 42.36499938964844
+    },
+    "Train/mean_reward/time": {
+      "count": 13,
+      "last_step": 48,
+      "last": -3.8874032497406006,
+      "tail10_mean": -3.978265905380249
+    },
+    "Train/mean_episode_length/time": {
+      "count": 13,
+      "last_step": 48,
+      "last": 40.79999923706055,
+      "tail10_mean": 42.36499938964844
+    }
+  }
+}
