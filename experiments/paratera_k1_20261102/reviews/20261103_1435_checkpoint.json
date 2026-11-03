@@ -1,0 +1,7 @@
+{
+  "iteration": 17000,
+  "sha256": "a82d8b629c66acee2b2f5171878ef88961bdec98417c6b462f1fcda524f0597c",
+  "finite_policy": true,
+  "finite_discriminator": true,
+  "optimizer_step_max": 340020
+}
