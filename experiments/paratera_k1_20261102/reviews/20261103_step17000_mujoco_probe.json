@@ -1,0 +1,28 @@
+{
+  "source_commit": "109ae12c",
+  "step": 17000,
+  "policy_sha256": "ec1f15f2509f88e0e6442ee9fd6eea547d7e8b3eccc8f45e97d52bb1bd2f958a",
+  "nominal_test": "explicit PD, training nominal parameters, no randomized actuator delay or domain randomization",
+  "results": [
+    {
+      "command": [
+        0,
+        0,
+        0
+      ],
+      "seconds": 20.000000000000306,
+      "first_root_below_025m_s": null,
+      "final_root_z": 0.5536087247072207
+    },
+    {
+      "command": [
+        0.5,
+        0,
+        0
+      ],
+      "seconds": 20.000000000000306,
+      "first_root_below_025m_s": null,
+      "final_root_z": 0.5458010146351193
+    }
+  ]
+}
