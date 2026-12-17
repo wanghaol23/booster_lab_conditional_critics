@@ -52,6 +52,7 @@ class AMPLoader:
             motion_files=glob.glob('datasets/motion_amp_expert/*'),
             joint_size=21,
             target_end_size=12,
+            motion_weights_override=None,
             ):
         """Expert dataset provides AMP observations from Dog mocap dataset.
 
@@ -140,8 +141,14 @@ class AMPLoader:
                         motion_data[:, :AMPLoader.JOINT_VEL_END_IDX],
                         dtype=torch.float32, device=device))
                 self.trajectory_idxs.append(i)
-                self.trajectory_weights.append(
-                    float(motion_json["MotionWeight"]))
+                fname = os.path.basename(motion_file)
+                if motion_weights_override is not None and fname in motion_weights_override:
+                    motion_weight = float(motion_weights_override[fname])
+                    if motion_weight <= 0:
+                        raise ValueError(f"{motion_file}: overridden MotionWeight must be positive")
+                else:
+                    motion_weight = float(motion_json["MotionWeight"])
+                self.trajectory_weights.append(motion_weight)
                 frame_duration = float(motion_json["FrameDuration"])
                 self.trajectory_frame_durations.append(frame_duration)
                 traj_len = (motion_data.shape[0] - 1) * frame_duration
@@ -152,6 +159,12 @@ class AMPLoader:
         
         # Trajectory weights are used to sample some trajectories more than others.
         self.trajectory_weights = np.array(self.trajectory_weights) / np.sum(self.trajectory_weights)
+        if motion_weights_override is not None:
+            matched = sum(1 for mf in motion_files if os.path.basename(mf) in motion_weights_override)
+            print(
+                f"[AMPLoader] Applied motion_weights_override to {matched}/{len(motion_files)} files "
+                f"(prob min={self.trajectory_weights.min():.4f}, max={self.trajectory_weights.max():.4f})."
+            )
         self.trajectory_frame_durations = np.array(self.trajectory_frame_durations)
         self.trajectory_lens = np.array(self.trajectory_lens)
         self.trajectory_num_frames = np.array(self.trajectory_num_frames)

@@ -10,6 +10,7 @@
 
 
 import glob
+import json
 from pathlib import Path
 
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -44,6 +45,13 @@ from legged_lab.mdp.commands_cfg import MultiUniformVelocityCommandCfg
 
 K1_AMP_MOTION_DIR = Path(__file__).resolve().parent / "datasets" / "k1_motion_amp"
 K1_AMP_MOTION_FILES = sorted(glob.glob(str(K1_AMP_MOTION_DIR / "*.txt")))
+K1_AMP_DIAGNOSIS_PATH = Path(__file__).resolve().parents[3] / "docs" / "k1_amp_data_diagnosis.json"
+
+
+def _load_exp2_motion_weights() -> dict[str, float]:
+    """Load mode-balanced per-file MotionWeights derived by diagnose_k1_amp_data.py."""
+    data = json.loads(K1_AMP_DIAGNOSIS_PATH.read_text(encoding="utf-8"))
+    return {str(k): float(v) for k, v in data["exp2_motion_weights"].items()}
 
 
 @configclass
@@ -128,6 +136,7 @@ class K1AMPRewardCfg:
 @configclass
 class K1AMPFlatEnvCfg:
     amp_motion_files = K1_AMP_MOTION_FILES
+    amp_motion_weights: dict[str, float] | None = None
     device: str = "cuda:0"
     scene: BaseSceneCfg = BaseSceneCfg(
         max_episode_length_s=20.0,
@@ -291,8 +300,23 @@ class K1AMPAgentCfg(RslRlOnPolicyRunnerCfg):
 
     amp_reward_coef = 0.3  # 0.4 # 0.3 # 0.7
     amp_motion_files = K1_AMP_MOTION_FILES
+    amp_motion_weights: dict[str, float] | None = None
     amp_num_preload_transitions = 200000
     amp_transition_steps = 5  # 2 # 5
     amp_task_reward_lerp = 0.7
     amp_discr_hidden_dims = [1024, 512, 256]
     min_normalized_std = [0.05] * 20
+
+
+@configclass
+class K1AMPExp2EnvCfg(K1AMPFlatEnvCfg):
+    """Exp 2 (+ Data Balance): mode-balanced MotionWeights without changing the algorithm."""
+
+    amp_motion_weights: dict[str, float] | None = _load_exp2_motion_weights()
+
+
+@configclass
+class K1AMPExp2AgentCfg(K1AMPAgentCfg):
+    """Exp 2 (+ Data Balance): identical PPO/AMP hyperparams with balanced expert sampling."""
+
+    amp_motion_weights: dict[str, float] | None = _load_exp2_motion_weights()

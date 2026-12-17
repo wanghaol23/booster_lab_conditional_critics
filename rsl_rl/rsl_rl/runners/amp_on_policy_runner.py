@@ -109,6 +109,7 @@ class AmpOnPolicyRunner:
             motion_files=train_cfg["amp_motion_files"],
             joint_size=self.env.num_actions,
             target_end_size=12,
+            motion_weights_override=train_cfg.get("amp_motion_weights", None),
         )
         amp_normalizer = Normalizer(amp_data.observation_dim * train_cfg["amp_transition_steps"])
         discriminator = WassersteinDiscriminator(

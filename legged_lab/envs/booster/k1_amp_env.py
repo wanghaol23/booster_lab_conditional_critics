@@ -96,6 +96,7 @@ class K1AMPEnv(VecEnv):
             preload_transition_steps=2,
             joint_size=20,
             target_end_size=12,
+            motion_weights_override=getattr(self.cfg, "amp_motion_weights", None),
         )
         self.motion_len = self.amp_loader.trajectory_num_frames[0]
 
