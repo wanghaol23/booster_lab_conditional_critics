@@ -24,6 +24,7 @@ from rsl_rl.env import VecEnv
 from rsl_rl.modules import (
     ActorCritic,
     ActorCriticRecurrent,
+    ConditionalWassersteinDiscriminator,
     Discriminator,
     WassersteinDiscriminator,
     EmpiricalNormalization,
@@ -31,6 +32,7 @@ from rsl_rl.modules import (
     StudentTeacherRecurrent,
 )
 from rsl_rl.utils import AMPLoader, Normalizer, store_code_state
+from rsl_rl.utils.amp_gating import CommandModeGating, NUM_MODES
 
 
 class AmpOnPolicyRunner:
@@ -112,13 +114,42 @@ class AmpOnPolicyRunner:
             motion_weights_override=train_cfg.get("amp_motion_weights", None),
         )
         amp_normalizer = Normalizer(amp_data.observation_dim * train_cfg["amp_transition_steps"])
-        discriminator = WassersteinDiscriminator(
-            amp_data.observation_dim * train_cfg["amp_transition_steps"],
-            train_cfg["amp_reward_coef"],
-            train_cfg["amp_discr_hidden_dims"],
-            device,
-            train_cfg["amp_task_reward_lerp"],
-        ).to(self.device)
+        amp_conditional_cfg = train_cfg.get("amp_conditional_cfg", None)
+        if amp_conditional_cfg is not None and amp_conditional_cfg.get("enabled", False):
+            self.mode_gating = CommandModeGating(
+                device=device,
+                prototypes=amp_conditional_cfg.get("prototypes", None),
+                temperature=amp_conditional_cfg.get("temperature", 0.60),
+                ood_radius=amp_conditional_cfg.get("ood_radius", 1.8),
+                ood_sigma=amp_conditional_cfg.get("ood_sigma", 1.4),
+                min_gamma=amp_conditional_cfg.get("min_gamma", 0.25),
+                use_ood_gating=amp_conditional_cfg.get("use_ood_gating", True),
+            )
+            num_heads = int(amp_conditional_cfg.get("num_heads", NUM_MODES))
+            discriminator = ConditionalWassersteinDiscriminator(
+                amp_data.observation_dim * train_cfg["amp_transition_steps"],
+                train_cfg["amp_reward_coef"],
+                train_cfg["amp_discr_hidden_dims"],
+                device,
+                num_heads=num_heads,
+                task_reward_lerp=train_cfg["amp_task_reward_lerp"],
+            ).to(self.device)
+            print(
+                f"[ConditionalAMP] Enabled {num_heads}-head Soft-Gated WGAN "
+                f"(T={self.mode_gating.temperature}, ood_gating={self.mode_gating.use_ood_gating}, "
+                f"mismatch_beta={amp_conditional_cfg.get('mismatch_neg_weight', 0.0)}, "
+                f"expert_mode_counts={amp_data.mode_counts})."
+            )
+        else:
+            self.mode_gating = None
+            amp_conditional_cfg = None
+            discriminator = WassersteinDiscriminator(
+                amp_data.observation_dim * train_cfg["amp_transition_steps"],
+                train_cfg["amp_reward_coef"],
+                train_cfg["amp_discr_hidden_dims"],
+                device,
+                train_cfg["amp_task_reward_lerp"],
+            ).to(self.device)
         min_std = torch.zeros(len(train_cfg["min_normalized_std"]), device=self.device, requires_grad=False)
 
         # initialize algorithm
@@ -129,6 +160,7 @@ class AmpOnPolicyRunner:
             amp_data,
             amp_normalizer,
             amp_transition_steps=train_cfg["amp_transition_steps"],
+            amp_conditional_cfg=amp_conditional_cfg,
             device=self.device,
             min_std=min_std,
             **self.alg_cfg,
@@ -249,6 +281,12 @@ class AmpOnPolicyRunner:
             # Rollout
             with torch.inference_mode():
                 for _ in range(self.num_steps_per_env):
+                    # Capture active velocity command BEFORE env.step() so reset/resample does not misalign it.
+                    step_cmd = (
+                        self.env.command_generator.command.clone().to(self.device)
+                        if self.mode_gating is not None
+                        else None
+                    )
                     # Sample actions
                     actions = self.alg.act(obs, privileged_obs, amp_obs)
                     # Step the environment
@@ -278,11 +316,22 @@ class AmpOnPolicyRunner:
                     amp_obs_history_buf = torch.cat([amp_obs_history_buf[:, 1:],
                                                       next_amp_obs_with_term.unsqueeze(1)], dim=1)
 
-                    rewards, amp_rewards, task_rewards = self.alg.discriminator.predict_amp_reward(
-                        amp_obs_history_buf, rewards, normalizer=self.alg.amp_normalizer
-                    )
+                    if self.mode_gating is not None:
+                        mode_weights, ood_gamma = self.mode_gating.compute_gating(step_cmd)
+                        rewards, amp_rewards, task_rewards = self.alg.discriminator.predict_amp_reward(
+                            amp_obs_history_buf,
+                            rewards,
+                            normalizer=self.alg.amp_normalizer,
+                            mode_weights=mode_weights,
+                            ood_gamma=ood_gamma,
+                        )
+                    else:
+                        mode_weights = None
+                        rewards, amp_rewards, task_rewards = self.alg.discriminator.predict_amp_reward(
+                            amp_obs_history_buf, rewards, normalizer=self.alg.amp_normalizer
+                        )
                     amp_obs = torch.clone(next_amp_obs)
-                    self.alg.process_env_step(rewards, dones, infos, amp_obs_history_buf)
+                    self.alg.process_env_step(rewards, dones, infos, amp_obs_history_buf, amp_cond=mode_weights)
 
                     amp_obs_history_buf[reset_env_ids] = torch.stack([amp_obs[reset_env_ids]] *
                                                                       self.alg.amp_data.preload_transition_steps, dim=1)

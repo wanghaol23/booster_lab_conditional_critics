@@ -21,6 +21,7 @@ from rsl_rl.modules import ActorCritic
 from rsl_rl.modules.rnd import RandomNetworkDistillation
 from rsl_rl.storage import ReplayBuffer, RolloutStorage
 from rsl_rl.utils import string_to_callable
+from rsl_rl.utils.amp_gating import MODES, NUM_MODES
 
 
 class AMPPPO:
@@ -37,6 +38,7 @@ class AMPPPO:
         amp_normalizer,
         amp_transition_steps,
         amp_replay_buffer_size=100000,
+        amp_conditional_cfg: dict | None = None,
         min_std=None,
         num_learning_epochs=1,
         num_mini_batches=1,
@@ -107,8 +109,19 @@ class AMPPPO:
         self.min_std = min_std
         self.discriminator = discriminator
         self.discriminator.to(self.device)
+        self.amp_conditional_cfg = amp_conditional_cfg
+        self.conditional_amp = bool(amp_conditional_cfg is not None and amp_conditional_cfg.get("enabled", False))
+        self.num_amp_heads = int(amp_conditional_cfg.get("num_heads", NUM_MODES)) if self.conditional_amp else 1
+        self.mismatch_neg_weight = (
+            float(amp_conditional_cfg.get("mismatch_neg_weight", 0.0)) if self.conditional_amp else 0.0
+        )
         self.amp_transition = RolloutStorage.Transition()
-        self.amp_storage = ReplayBuffer(discriminator.input_dim, amp_replay_buffer_size, device)
+        self.amp_storage = ReplayBuffer(
+            discriminator.input_dim,
+            amp_replay_buffer_size,
+            device,
+            cond_dim=self.num_amp_heads if self.conditional_amp else 0,
+        )
         self.amp_data = amp_data
         self.amp_normalizer = amp_normalizer
         self.amp_transition_steps = amp_transition_steps
@@ -177,7 +190,7 @@ class AMPPPO:
         self.amp_transition.observations = amp_obs
         return self.transition.actions
 
-    def process_env_step(self, rewards, dones, infos, amp_obs_history_buf):
+    def process_env_step(self, rewards, dones, infos, amp_obs_history_buf, amp_cond=None):
         # Record the rewards and dones
         # Note: we clone here because later on we bootstrap the rewards based on timeouts
         self.transition.rewards = rewards.clone()
@@ -202,7 +215,7 @@ class AMPPPO:
             )
 
         # record the transition
-        self.amp_storage.insert(amp_obs_history_buf.view(amp_obs_history_buf.shape[0], -1))
+        self.amp_storage.insert(amp_obs_history_buf.view(amp_obs_history_buf.shape[0], -1), conds=amp_cond)
         self.storage.add_transitions(self.transition)
         self.transition.clear()
         self.amp_transition.clear()
@@ -223,6 +236,11 @@ class AMPPPO:
         mean_grad_pen_loss = 0
         mean_policy_pred = 0
         mean_expert_pred = 0
+        mean_mismatch_pred = 0.0
+        head_expert_sum = [0.0] * self.num_amp_heads
+        head_policy_sum = [0.0] * self.num_amp_heads
+        head_expert_cnt = [0] * self.num_amp_heads
+        head_policy_cnt = [0] * self.num_amp_heads
         # -- RND loss
         if self.rnd:
             mean_rnd_loss = 0
@@ -240,14 +258,16 @@ class AMPPPO:
         else:
             generator = self.storage.mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
 
-        amp_policy_generator = self.amp_storage.feed_forward_generator(
-            self.num_learning_epochs * self.num_mini_batches,
-            self.storage.num_envs * self.storage.num_transitions_per_env // self.num_mini_batches,
-        )
-        amp_expert_generator = self.amp_data.feed_forward_generator(
-            self.num_learning_epochs * self.num_mini_batches,
-            self.storage.num_envs * self.storage.num_transitions_per_env // self.num_mini_batches,
-        )
+        num_amp_batches = self.num_learning_epochs * self.num_mini_batches
+        amp_mini_batch_size = self.storage.num_envs * self.storage.num_transitions_per_env // self.num_mini_batches
+        if self.conditional_amp:
+            amp_policy_generator = self.amp_storage.feed_forward_generator_with_cond(
+                num_amp_batches, amp_mini_batch_size
+            )
+            amp_expert_generator = (None for _ in range(num_amp_batches))
+        else:
+            amp_policy_generator = self.amp_storage.feed_forward_generator(num_amp_batches, amp_mini_batch_size)
+            amp_expert_generator = self.amp_data.feed_forward_generator(num_amp_batches, amp_mini_batch_size)
 
         # iterate over batches
         for sample, sample_amp_policy, sample_amp_expert in zip(generator, amp_policy_generator, amp_expert_generator):
@@ -414,18 +434,70 @@ class AMPPPO:
                 rnd_loss = mseloss(predicted_embedding, target_embedding)
 
             # Discriminator loss.
-            if self.amp_normalizer is not None:
-                with torch.no_grad():
-                    sample_amp_policy = self.amp_normalizer.normalize_torch(sample_amp_policy, self.device)
-                    sample_amp_expert = self.amp_normalizer.normalize_torch(sample_amp_expert, self.device)
-            policy_d = self.discriminator(sample_amp_policy)
-            expert_d = self.discriminator(sample_amp_expert)
-            
-            # WGAN loss
             eta = 0.4
-            amp_loss = -torch.tanh(eta * expert_d).mean() + torch.tanh(eta * policy_d).mean()
+            if self.conditional_amp:
+                sample_amp_policy, policy_alpha = sample_amp_policy
+                policy_alpha = policy_alpha.to(self.device)
+                # Same-mode matched sampling: draw target mode k ~ alpha(c), fetch expert from mode k.
+                matched_modes = torch.multinomial(policy_alpha.clamp(min=1e-6), num_samples=1).squeeze(-1)
+                sample_amp_expert = self.amp_data.sample_by_mode(matched_modes)
+                if self.mismatch_neg_weight > 0.0:
+                    sample_amp_mismatch = self.amp_data.sample_mismatched_by_mode(matched_modes)
+                else:
+                    sample_amp_mismatch = None
 
-            grad_pen_loss = self.discriminator.compute_grad_pen(sample_amp_expert, sample_amp_policy, lambda_=10)
+                if self.amp_normalizer is not None:
+                    with torch.no_grad():
+                        sample_amp_policy = self.amp_normalizer.normalize_torch(sample_amp_policy, self.device)
+                        sample_amp_expert = self.amp_normalizer.normalize_torch(sample_amp_expert, self.device)
+                        if sample_amp_mismatch is not None:
+                            sample_amp_mismatch = self.amp_normalizer.normalize_torch(sample_amp_mismatch, self.device)
+
+                policy_d_all = self.discriminator(sample_amp_policy)  # (B, K)
+                expert_d_all = self.discriminator(sample_amp_expert)  # (B, K)
+                policy_d = (policy_d_all * policy_alpha).sum(dim=-1, keepdim=True)  # (B, 1)
+                expert_d = expert_d_all.gather(1, matched_modes.unsqueeze(1))  # (B, 1)
+
+                if sample_amp_mismatch is not None:
+                    mismatch_d_all = self.discriminator(sample_amp_mismatch)
+                    mismatch_d = mismatch_d_all.gather(1, matched_modes.unsqueeze(1))
+                    beta = self.mismatch_neg_weight
+                    amp_loss = (
+                        -torch.tanh(eta * expert_d).mean()
+                        + (1.0 - beta) * torch.tanh(eta * policy_d).mean()
+                        + beta * torch.tanh(eta * mismatch_d).mean()
+                    )
+                    mean_mismatch_pred += mismatch_d.mean().item()
+                else:
+                    amp_loss = -torch.tanh(eta * expert_d).mean() + torch.tanh(eta * policy_d).mean()
+
+                grad_pen_loss = self.discriminator.compute_grad_pen(
+                    sample_amp_expert, sample_amp_policy, mode_weights=policy_alpha, lambda_=10
+                )
+
+                # Per-head discriminator health tracking (no grad)
+                with torch.no_grad():
+                    for k in range(self.num_amp_heads):
+                        mask_k = matched_modes == k
+                        if mask_k.any():
+                            head_expert_sum[k] += expert_d[mask_k].mean().item()
+                            head_expert_cnt[k] += 1
+                        w_sum = policy_alpha[:, k].sum()
+                        if w_sum > 1e-4:
+                            head_policy_sum[k] += ((policy_d_all[:, k] * policy_alpha[:, k]).sum() / w_sum).item()
+                            head_policy_cnt[k] += 1
+            else:
+                if self.amp_normalizer is not None:
+                    with torch.no_grad():
+                        sample_amp_policy = self.amp_normalizer.normalize_torch(sample_amp_policy, self.device)
+                        sample_amp_expert = self.amp_normalizer.normalize_torch(sample_amp_expert, self.device)
+                policy_d = self.discriminator(sample_amp_policy)
+                expert_d = self.discriminator(sample_amp_expert)
+
+                # WGAN loss
+                amp_loss = -torch.tanh(eta * expert_d).mean() + torch.tanh(eta * policy_d).mean()
+
+                grad_pen_loss = self.discriminator.compute_grad_pen(sample_amp_expert, sample_amp_policy, lambda_=10)
 
             loss += self.amploss_coef * amp_loss + self.amploss_coef * grad_pen_loss
 
@@ -501,6 +573,15 @@ class AMPPPO:
             loss_dict["rnd"] = mean_rnd_loss
         if self.symmetry:
             loss_dict["symmetry"] = mean_symmetry_loss
+        if self.conditional_amp:
+            if self.mismatch_neg_weight > 0.0:
+                loss_dict["amp_mismatch_pred"] = mean_mismatch_pred / num_updates
+            for k in range(self.num_amp_heads):
+                mname = MODES[k] if k < len(MODES) else f"m{k}"
+                if head_expert_cnt[k] > 0:
+                    loss_dict[f"amp_head_{mname}_exp"] = head_expert_sum[k] / head_expert_cnt[k]
+                if head_policy_cnt[k] > 0:
+                    loss_dict[f"amp_head_{mname}_pol"] = head_policy_sum[k] / head_policy_cnt[k]
 
         return loss_dict
 

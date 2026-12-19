@@ -20,6 +20,10 @@ from legged_lab.envs.booster.k1_amp_cfg import (
     K1AMPAgentCfg,
     K1AMPExp2AgentCfg,
     K1AMPExp2EnvCfg,
+    K1AMPExp3AgentCfg,
+    K1AMPExp3EnvCfg,
+    K1AMPExp4AgentCfg,
+    K1AMPExp4EnvCfg,
     K1AMPFlatEnvCfg,
 )
 from legged_lab.utils.task_registry import task_registry
@@ -35,3 +39,9 @@ task_registry.register("k1_walk_amp", K1AMPEnv, K1AMPFlatEnvCfg(), K1AMPAgentCfg
 
 # K1 Exp 2: mode-balanced expert motion weights (same algorithm as baseline).
 task_registry.register("k1_walk_amp_exp2", K1AMPEnv, K1AMPExp2EnvCfg(), K1AMPExp2AgentCfg())
+
+# K1 Exp 3: soft-gated 6-head conditional AMP + same-mode matched sampling + OOD confidence gating.
+task_registry.register("k1_walk_amp_exp3", K1AMPEnv, K1AMPExp3EnvCfg(), K1AMPExp3AgentCfg())
+
+# K1 Exp 4: Exp 3 + mismatched negative expert samples (beta=0.25).
+task_registry.register("k1_walk_amp_exp4", K1AMPEnv, K1AMPExp4EnvCfg(), K1AMPExp4AgentCfg())

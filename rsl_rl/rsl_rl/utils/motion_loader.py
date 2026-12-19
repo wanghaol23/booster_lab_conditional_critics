@@ -7,6 +7,7 @@ import torch
 import numpy as np
 
 from rsl_rl.utils.motion_utils import quat_rotate_inverse, quaternion_slerp, quaternion_slerp_batch, QuaternionNormalize, standardize_quaternion
+from rsl_rl.utils.amp_gating import NUM_MODES, classify_velocity_windows_torch
 
 class AMPLoader:
 
@@ -183,7 +184,58 @@ class AMPLoader:
         print(f"Preloaded shape: {self.preloaded.shape}")
         print(f'Finished preloading')
 
+        self._build_mode_index_pools()
+
         self.all_trajectories_full = torch.vstack(self.trajectories_full)
+
+    def _build_mode_index_pools(self):
+        """Partition preloaded transition windows into 6 semantic mode buckets via 5-frame mean (vx, vy, wz)."""
+        # self.preloaded shape: [T, M, full_dim]
+        mean_lin_vel = self.preloaded[:, :, AMPLoader.LINEAR_VEL_START_IDX:AMPLoader.LINEAR_VEL_END_IDX].mean(dim=0)
+        mean_ang_vel = self.preloaded[:, :, AMPLoader.ANGULAR_VEL_START_IDX:AMPLoader.ANGULAR_VEL_END_IDX].mean(dim=0)
+        self.preloaded_mode_ids = classify_velocity_windows_torch(
+            mean_lin_vel[:, 0], mean_lin_vel[:, 1], mean_ang_vel[:, 2]
+        )  # [M]
+        self.mode_indices = []
+        counts = []
+        for k in range(NUM_MODES):
+            idxs = torch.nonzero(self.preloaded_mode_ids == k, as_tuple=False).squeeze(-1)
+            self.mode_indices.append(idxs)
+            counts.append(int(idxs.numel()))
+        self.mode_counts = counts
+
+    def _gather_amp_obs(self, idxs: torch.Tensor) -> torch.Tensor:
+        """Gather flattened [B, T * obs_dim] AMP observations for preloaded transition indices."""
+        # self.preloaded[:, idxs, start:end] -> [T, B, obs_dim] -> [B, T * obs_dim]
+        batch = self.preloaded[:, idxs, AMPLoader.JOINT_POSE_START_IDX:AMPLoader.JOINT_VEL_END_IDX]
+        return batch.permute(1, 0, 2).reshape(idxs.shape[0], -1)
+
+    def sample_by_mode(self, mode_ids: torch.Tensor) -> torch.Tensor:
+        """Same-mode matched sampling: for each target mode k, draw an expert transition from bucket k."""
+        mode_ids = mode_ids.to(device=self.device, dtype=torch.long)
+        n = mode_ids.shape[0]
+        chosen_idxs = torch.empty(n, dtype=torch.long, device=self.device)
+        total_m = self.preloaded.shape[1]
+        for k in range(NUM_MODES):
+            mask = mode_ids == k
+            cnt = int(mask.sum().item())
+            if cnt == 0:
+                continue
+            pool = self.mode_indices[k]
+            if pool.numel() > 0:
+                ridx = torch.randint(0, pool.numel(), (cnt,), device=self.device)
+                chosen_idxs[mask] = pool[ridx]
+            else:
+                chosen_idxs[mask] = torch.randint(0, total_m, (cnt,), device=self.device)
+        return self._gather_amp_obs(chosen_idxs)
+
+    def sample_mismatched_by_mode(self, mode_ids: torch.Tensor) -> torch.Tensor:
+        """Mismatched negative sampling: for each target mode k, uniformly pick another mode j != k and sample from j."""
+        mode_ids = mode_ids.to(device=self.device, dtype=torch.long)
+        # Uniformly map each k in [0..K-1] to j != k via (k + randint(1, K)) % K
+        offsets = torch.randint(1, NUM_MODES, mode_ids.shape, device=self.device)
+        wrong_modes = (mode_ids + offsets) % NUM_MODES
+        return self.sample_by_mode(wrong_modes)
 
     def weighted_traj_idx_sample(self):
         """Get traj idx via weighted sampling."""

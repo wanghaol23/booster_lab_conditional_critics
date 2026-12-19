@@ -263,3 +263,108 @@ class WassersteinDiscriminator(nn.Module):
         """
         r = (1.0 - self.task_reward_lerp) * disc_r + self.task_reward_lerp * task_r
         return r
+
+
+class ConditionalWassersteinDiscriminator(nn.Module):
+    """Soft-gated multi-head Wasserstein AMP discriminator with optional OOD confidence gating.
+
+    Shares the MLP trunk [1024, 512, 256] across all K locomotion modes and replaces the
+    final Linear(256, 1) head with Linear(256, K). During reward prediction, the scalar
+    discriminator score is the soft-gated combination sum_k alpha_k(c) * D_k(x).
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        amp_reward_coef: float,
+        hidden_layer_sizes: list[int],
+        device,
+        num_heads: int = 6,
+        task_reward_lerp: float = 0.0,
+    ):
+        super().__init__()
+        self.device = device
+        self.input_dim = input_dim
+        self.num_heads = int(num_heads)
+        self.amp_reward_coef = amp_reward_coef
+        self.task_reward_lerp = task_reward_lerp
+
+        amp_layers = []
+        curr_in_dim = input_dim
+        for hidden_dim in hidden_layer_sizes:
+            amp_layers.append(nn.Linear(curr_in_dim, hidden_dim))
+            amp_layers.append(nn.LeakyReLU(0.2))
+            curr_in_dim = hidden_dim
+        self.trunk = nn.Sequential(*amp_layers).to(device)
+        # Keep attribute name `amp_linear` so AMPPPO optimizer parameter groups match seamlessly.
+        self.amp_linear = nn.Linear(hidden_layer_sizes[-1], self.num_heads).to(device)
+
+        self.trunk.train()
+        self.amp_linear.train()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Return per-head discriminator logits with shape (batch_size, num_heads)."""
+        h = self.trunk(x)
+        return self.amp_linear(h)
+
+    def compute_grad_pen(
+        self,
+        expert_data: torch.Tensor,
+        policy_data: torch.Tensor,
+        mode_weights: torch.Tensor | None = None,
+        lambda_: float = 10.0,
+    ) -> torch.Tensor:
+        """Compute WGAN-GP on same-mode interpolates evaluated on the soft-gated head output."""
+        n = expert_data.size(0)
+        u = torch.rand(n, 1, device=self.device)
+        interpolates = u * expert_data + (1.0 - u) * policy_data
+        interpolates.requires_grad_(True)
+
+        d_all = self.amp_linear(self.trunk(interpolates))  # (N, K)
+        if mode_weights is not None:
+            interpolates_d = (d_all * mode_weights).sum(dim=-1, keepdim=True)  # (N, 1)
+        else:
+            interpolates_d = d_all.mean(dim=-1, keepdim=True)
+
+        grad = torch.autograd.grad(
+            outputs=interpolates_d,
+            inputs=interpolates,
+            grad_outputs=torch.ones_like(interpolates_d),
+            create_graph=True,
+            retain_graph=True,
+            only_inputs=True,
+        )[0]
+        grad_norm = torch.sqrt(torch.sum(grad.view(n, -1) ** 2, dim=1) + 1e-12)
+        return lambda_ * ((grad_norm - 1.0) ** 2).mean()
+
+    def predict_amp_reward(
+        self,
+        amp_data: torch.Tensor,
+        task_reward: torch.Tensor,
+        normalizer=None,
+        mode_weights: torch.Tensor | None = None,
+        ood_gamma: torch.Tensor | None = None,
+    ):
+        """Predict soft-gated conditional AMP reward blended with task reward and OOD confidence."""
+        with torch.no_grad():
+            self.eval()
+            amp_data = amp_data.view(-1, self.input_dim)
+            if normalizer is not None:
+                amp_data = normalizer.normalize_torch(amp_data, self.device)
+
+            d_all = self.amp_linear(self.trunk(amp_data))  # (N, K)
+            if mode_weights is not None:
+                d = (d_all * mode_weights).sum(dim=-1, keepdim=True)  # (N, 1)
+            else:
+                d = d_all.mean(dim=-1, keepdim=True)
+
+            amp_reward = self.amp_reward_coef * (1.0 + torch.tanh(0.4 * d))  # (N, 1)
+            if ood_gamma is not None:
+                amp_reward = amp_reward * ood_gamma.view(-1, 1)
+
+            if self.task_reward_lerp > 0:
+                reward = (1.0 - self.task_reward_lerp) * amp_reward + self.task_reward_lerp * task_reward.unsqueeze(-1)
+            else:
+                reward = amp_reward
+            self.train()
+        return reward.squeeze(-1), amp_reward.squeeze(-1), task_reward

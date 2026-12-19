@@ -301,6 +301,7 @@ class K1AMPAgentCfg(RslRlOnPolicyRunnerCfg):
     amp_reward_coef = 0.3  # 0.4 # 0.3 # 0.7
     amp_motion_files = K1_AMP_MOTION_FILES
     amp_motion_weights: dict[str, float] | None = None
+    amp_conditional_cfg: dict | None = None
     amp_num_preload_transitions = 200000
     amp_transition_steps = 5  # 2 # 5
     amp_task_reward_lerp = 0.7
@@ -320,3 +321,49 @@ class K1AMPExp2AgentCfg(K1AMPAgentCfg):
     """Exp 2 (+ Data Balance): identical PPO/AMP hyperparams with balanced expert sampling."""
 
     amp_motion_weights: dict[str, float] | None = _load_exp2_motion_weights()
+
+
+@configclass
+class K1AMPExp3EnvCfg(K1AMPFlatEnvCfg):
+    """Exp 3 (+ Cond AMP): keep baseline RSI untouched; isolate conditional discriminator gain."""
+
+    amp_motion_weights: dict[str, float] | None = None
+
+
+@configclass
+class K1AMPExp3AgentCfg(K1AMPAgentCfg):
+    """Exp 3 (+ Cond AMP): 6-head soft-gated WGAN + same-mode matched sampling + OOD confidence gating."""
+
+    # Populate all 6 expert mode buckets richly (20k-42k transitions/mode) without distorting env RSI.
+    amp_motion_weights: dict[str, float] | None = _load_exp2_motion_weights()
+    amp_conditional_cfg: dict | None = {
+        "enabled": True,
+        "num_heads": 6,
+        "temperature": 0.60,
+        "ood_radius": 1.8,
+        "ood_sigma": 1.4,
+        "min_gamma": 0.25,
+        "use_ood_gating": True,
+        "mismatch_neg_weight": 0.0,
+    }
+
+
+@configclass
+class K1AMPExp4EnvCfg(K1AMPExp3EnvCfg):
+    """Exp 4 (+ Full): same clean env & baseline RSI as Exp 3."""
+
+
+@configclass
+class K1AMPExp4AgentCfg(K1AMPExp3AgentCfg):
+    """Exp 4 (+ Full): Exp 3 + convex-weighted mismatched negative expert samples (beta=0.25)."""
+
+    amp_conditional_cfg: dict | None = {
+        "enabled": True,
+        "num_heads": 6,
+        "temperature": 0.60,
+        "ood_radius": 1.8,
+        "ood_sigma": 1.4,
+        "min_gamma": 0.25,
+        "use_ood_gating": True,
+        "mismatch_neg_weight": 0.25,
+    }
